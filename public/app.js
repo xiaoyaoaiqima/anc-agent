@@ -31,6 +31,19 @@ function show(tab) {
     if (button.dataset.tab === tab) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
+  if (tab === 'knowledge') refreshKnowledge();
+}
+async function refreshKnowledge() {
+  const list = byId('knowledge-list');
+  list.innerHTML = '<p class="muted">正在读取知识库…</p>';
+  try {
+    const docs = await api('/knowledge/documents');
+    list.innerHTML = docs.map(doc => `<article class="card"><strong>${escape(doc.title)}</strong>
+      <span class="chip">v${doc.version}</span><span class="chip">${doc.format === 'pdf' ? 'PDF' : '文本'}</span>
+      <p>${doc.product === 'daily' ? '常备款' : '家庭款'} · ${escape(doc.key)} · ${doc.pages} 页 · ${doc.chunks} 个向量块</p></article>`).join('');
+  } catch (error) {
+    list.innerHTML = `<p class="muted">${escape(error.message)}</p>`;
+  }
 }
 function renderTurns() {
   byId('turns').innerHTML = state.turns.length ? state.turns.map(turn => `
@@ -73,6 +86,7 @@ function render() {
   byId('mode').textContent = state.mode === 'live' ? `实时模型 · ${state.model.id}` : '脚本模型 · 公开演示';
   byId('identity').innerHTML = state.actors.map(actor => `<option value="${actor.id}">${escape(actor.name)} · ${actor.role === 'admin' ? '管理员' : '运营'}</option>`).join('');
   byId('identity').value = state.actor.id;
+  byId('knowledge-form').hidden = state.actor.role !== 'admin';
   byId('skill-select').innerHTML = '<option value="">自动匹配 Skill</option>' + state.skills.map(skill => `<option value="${escape(skill.id)}">${escape(skill.name)} · v${skill.version}</option>`).join('');
   byId('skill-select').value = state.skills.some(skill => skill.id === currentSkill) ? currentSkill : '';
   renderTurns();
@@ -121,6 +135,8 @@ byId('identity').addEventListener('change', async event => {
     byId('skill-select').value = '';
     byId('message').value = '';
     fillJob({});
+    byId('knowledge-form').reset();
+    byId('knowledge-result').textContent = '';
     inspected = undefined;
     render();
   } catch (error) { notice(error.message); render(); }
@@ -134,7 +150,7 @@ byId('chat-form').addEventListener('submit', async event => {
   byId('identity').disabled = true;
   byId('send').textContent = '处理中…';
   try {
-    const turn = await api('/chat', 'POST', { message, skillId: byId('skill-select').value });
+    const turn = await api('/chat', 'POST', { message, skillId: byId('skill-select').value, product: byId('product-select').value });
     state.turns.push(turn);
     byId('message').value = '';
     inspected = turn.id;
@@ -205,6 +221,32 @@ document.addEventListener('click', async event => {
   } catch (error) { notice(error.message); }
 });
 byId('job-form').addEventListener('input', () => { jobKey = undefined; });
+byId('knowledge-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type=submit], button:not([type])');
+  const output = byId('knowledge-result');
+  button.disabled = true;
+  output.textContent = '正在提取文字、计算 embedding 并写入索引…';
+  try {
+    const data = new FormData(form);
+    const file = data.get('file');
+    if (file.size > 2 * 1024 * 1024) throw new Error('PDF 需小于 2 MB。');
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(new Error('无法读取 PDF 文件。'));
+      reader.readAsDataURL(file);
+    });
+    const result = await api('/knowledge/documents', 'POST', { title: data.get('title'), key: data.get('key'), product: data.get('product'), pdf: encoded });
+    output.textContent = `${result.unchanged ? '该版本已存在' : '入库成功'} · v${result.version} · ${result.pages} 页 · ${result.chunks} 个向量块`;
+    await refreshKnowledge();
+  } catch (error) {
+    output.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 byId('job-form').addEventListener('submit', async event => {
   event.preventDefault();
   const data = new FormData(event.currentTarget);

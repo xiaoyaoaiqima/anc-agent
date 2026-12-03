@@ -1,34 +1,158 @@
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { load as loadVectorExtension } from 'sqlite-vec';
+import { AppError } from './store.js';
 import { documents } from './seed.js';
+import { embedTexts, EMBEDDING_MODEL, EMBEDDING_SIZE, prepareEmbeddings } from './embedding.js';
+import { parsePdf, splitPages } from './pdf.js';
 
-const concepts = [
-  ['通勤', '出门', '外出', '携带', '随身', '出行', '出游', '小袋', '小包'],
-  ['家庭', '亲子', '儿童', '孩子'],
-  ['实拍', '实测', '作品', '实际使用', '使用体验'],
-  ['包装', '拆袋', '罐装', '规格', '袋装', '收纳'],
-  ['舆情', '口碑', '评论', '反馈', '售后'],
-  ['调性', '规范', '功效', '促销', '表达'],
-];
+const specificationPdf = new URL('../fixtures/daily-spec-v2.pdf', import.meta.url);
+const hash = value => createHash('sha256').update(value).digest('hex');
 
-function vector(text) {
-  return concepts.map(words => words.filter(word => text.includes(word)).length);
+function terms(text) {
+  const words = text.toLowerCase().match(/[a-z0-9]+|[\p{Script=Han}]+/gu) || [];
+  return new Set(words.flatMap(word => {
+    if (!/\p{Script=Han}/u.test(word) || word.length === 1) return [word];
+    return Array.from({ length: word.length - 1 }, (_, index) => word.slice(index, index + 2));
+  }));
 }
 
-function cosine(first, second) {
-  const norm = first.reduce((sum, n) => sum + n * n, 0) * second.reduce((sum, n) => sum + n * n, 0);
-  return norm ? first.reduce((sum, n, i) => sum + n * second[i], 0) / Math.sqrt(norm) : 0;
+function lexicalOverlap(query, text) {
+  const document = terms(text);
+  return [...query].filter(term => document.has(term)).length / Math.max(query.size, 1);
 }
 
-export function searchBrand(query, product = 'daily') {
-  const words = [...new Set(concepts.flat().filter(word => query.includes(word)))];
-  const queryVector = vector(query);
-  const hits = documents.filter(doc => doc.product === product && doc.active).map(doc => {
-    const body = [doc.title, doc.text, ...doc.tags].join(' ');
-    const keyword = words.filter(word => body.includes(word)).length;
-    const tag = words.filter(word => doc.tags.includes(word)).length;
-    const semantic = cosine(queryVector, vector(body));
-    return { ...doc, score: tag * 2 + keyword + semantic, channels: [
-      ...(tag ? ['标签'] : []), ...(keyword ? ['关键词'] : []), ...(semantic ? ['概念向量'] : []),
-    ] };
-  });
-  return hits.filter(doc => doc.score > 0).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 4);
+export function createRag(path = ':memory:') {
+  const db = new DatabaseSync(path, { allowExtension: true });
+  loadVectorExtension(db);
+  db.enableLoadExtension(false);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS knowledge_documents (
+      id INTEGER PRIMARY KEY, scope TEXT NOT NULL, product TEXT NOT NULL, document_key TEXT NOT NULL,
+      evidence_key TEXT NOT NULL, version INTEGER NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL,
+      tags TEXT NOT NULL, checksum TEXT NOT NULL, pages INTEGER NOT NULL, format TEXT NOT NULL,
+      UNIQUE(scope, product, document_key, version)
+    );
+    CREATE TABLE IF NOT EXISTS knowledge_chunks (
+      id INTEGER PRIMARY KEY, document_id INTEGER NOT NULL REFERENCES knowledge_documents(id),
+      ordinal INTEGER NOT NULL, page INTEGER NOT NULL, text TEXT NOT NULL, model TEXT NOT NULL,
+      embedding BLOB NOT NULL CHECK(length(embedding) = ${EMBEDDING_SIZE * 4})
+    );
+    CREATE INDEX IF NOT EXISTS knowledge_chunks_document ON knowledge_chunks(document_id, model);
+  `);
+  const run = (sql, ...params) => db.prepare(sql).run(...params);
+  const get = (sql, ...params) => db.prepare(sql).get(...params);
+  const all = (sql, ...params) => db.prepare(sql).all(...params);
+
+  const effectiveDocuments = `
+    WITH revisions AS (
+      SELECT *, ROW_NUMBER() OVER (
+        PARTITION BY product, document_key ORDER BY (scope != '') DESC, version DESC
+      ) AS revision
+      FROM knowledge_documents WHERE scope IN ('', ?)
+    ), active AS (SELECT * FROM revisions WHERE revision=1)
+  `;
+  const byVersion = (scope, product, key, version) => get(
+    'SELECT * FROM knowledge_documents WHERE scope=? AND product=? AND document_key=? AND version=?',
+    scope, product, key, version,
+  );
+
+  async function ingest({ scope, product, key, evidenceKey, title, source, tags = [], pdf, text, version }) {
+    const format = pdf ? 'pdf' : 'text';
+    const checksum = hash(pdf || text);
+    if (version !== undefined && byVersion(scope, product, key, version)?.checksum === checksum) return;
+    const parsed = pdf ? await parsePdf(pdf) : { pageCount: 1, pages: [{ page: 1, text }] };
+    const chunks = splitPages(parsed.pages);
+    const vectors = await embedTexts(chunks.map(chunk => `${title}\n${chunk.text}`));
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const current = get(effectiveDocuments + ' SELECT * FROM active WHERE product=? AND document_key=?', scope, product, key);
+      if (version === undefined && current?.scope === scope && current.checksum === checksum &&
+          current.title === title && current.tags === JSON.stringify(tags)) {
+        const count = get('SELECT count(*) AS n FROM knowledge_chunks WHERE document_id=?', current.id).n;
+        db.exec('COMMIT');
+        return { key, evidenceKey: current.evidence_key, version: current.version, pages: current.pages, chunks: count, unchanged: true };
+      }
+      const next = version ?? (current?.version ?? 0) + 1;
+      const existing = byVersion(scope, product, key, next);
+      if (existing) {
+        if (existing.checksum !== checksum) throw new AppError(409, '同一资料版本内容有变更，请使用新版本号。');
+        db.exec('COMMIT');
+        return;
+      }
+      const id = evidenceKey ?? `U-${hash([product, key].join(':')).slice(0, 8)}-v${next}`;
+      const result = run(`INSERT INTO knowledge_documents
+        (scope,product,document_key,evidence_key,version,title,source,tags,checksum,pages,format)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, scope, product, key, id, next, title, source, JSON.stringify(tags),
+      checksum, parsed.pageCount, format);
+      chunks.forEach((chunk, index) => {
+        run('INSERT INTO knowledge_chunks (document_id,ordinal,page,text,model,embedding) VALUES (?,?,?,?,?,?)',
+          result.lastInsertRowid, index + 1, chunk.page, chunk.text, EMBEDDING_MODEL, vectors[index]);
+      });
+      db.exec('COMMIT');
+      return { key, evidenceKey: id, version: next, pages: parsed.pageCount, chunks: chunks.length, unchanged: false };
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  async function seed() {
+    await prepareEmbeddings();
+    for (const doc of [...documents].sort((a, b) => a.version - b.version)) {
+      const specification = ['A-00', 'A-01'].includes(doc.id);
+      const args = { scope: '', product: doc.product, key: specification ? 'daily-spec' : doc.id,
+        evidenceKey: doc.id, title: doc.title, source: doc.id === 'A-01' ? '常备款产品规格 PDF' : doc.source,
+        tags: doc.tags, text: doc.text, version: doc.version };
+      if (doc.id === 'A-01') args.pdf = await readFile(specificationPdf);
+      await ingest(args);
+    }
+  }
+
+  let seeded;
+  function ready() {
+    return seeded ||= seed().catch(error => { seeded = undefined; throw error; });
+  }
+
+  return {
+    ready,
+    close: () => db.close(),
+    async search(query, product, workspace) {
+      await ready();
+      const [vector] = await embedTexts([query], { query: true });
+      const rows = all(effectiveDocuments + `
+        SELECT active.*, chunk.ordinal, chunk.page, chunk.text, vec_distance_cosine(chunk.embedding, ?) AS distance
+        FROM active JOIN knowledge_chunks AS chunk ON chunk.document_id=active.id
+        WHERE active.product=? AND chunk.model=?`, workspace, vector, product, EMBEDDING_MODEL);
+      const keywords = terms(query);
+      return rows.map(row => {
+        const tags = JSON.parse(row.tags);
+        const keyword = lexicalOverlap(keywords, `${row.title} ${row.text} ${tags.join(' ')}`);
+        const semantic = 1 - row.distance;
+        return {
+          id: row.ordinal > 1 ? `${row.evidence_key}-${row.ordinal}` : row.evidence_key, product: row.product,
+          title: row.title, tags, text: row.text, version: row.version, page: row.page,
+          source: row.format === 'pdf' ? `${row.source} · 第 ${row.page} 页` : row.source,
+          semantic, keyword, score: semantic + keyword * 0.45,
+          channels: [...(semantic >= 0.35 ? ['向量召回'] : []), ...(keyword > 0 ? ['关键词'] : [])],
+        };
+      }).filter(hit => hit.channels.length).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 4);
+    },
+    async documents(workspace) {
+      await ready();
+      return all(effectiveDocuments + `
+        SELECT active.document_key AS key, active.evidence_key AS evidenceKey, active.product,
+          active.title, active.version, active.format, active.pages, (active.scope != '') AS uploaded,
+          (SELECT count(*) FROM knowledge_chunks WHERE document_id=active.id) AS chunks
+        FROM active ORDER BY uploaded DESC, active.product, active.evidence_key`, workspace);
+    },
+    async ingestPdf(workspace, { product, key, title, pdf }) {
+      await ready();
+      return ingest({ scope: workspace, product, key, title, source: title, pdf });
+    },
+  };
 }

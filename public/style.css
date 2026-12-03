@@ -279,6 +279,11 @@ main {
   gap: 7px;
   flex-wrap: wrap;
 }
+.compose-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
 .compose-footer {
   align-items: center;
   justify-content: space-between;

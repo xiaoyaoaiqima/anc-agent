@@ -25,6 +25,7 @@
       <h2>工作区</h2>
       <button class="nav active" data-tab="chat">对话工作台</button>
       <button class="nav" data-tab="skills">Skill 管理 <span id="pending-count"></span></button>
+      <button class="nav" data-tab="knowledge">品牌知识库</button>
       <button class="nav" data-tab="handoff">生文交接</button>
       <div class="rail-footer"><span class="dot"></span> 演示品牌 A<br><small>资料、作品、反馈均为虚构样例</small></div>
     </aside>
@@ -34,10 +35,21 @@
       <form id="chat-form" class="composer">
         <div class="suggestions"><button type="button" class="suggest" data-prompt="给演示品牌 A 常备款找几位适合通勤和亲子出游的达人">匹配达人</button><button type="button" class="suggest" data-prompt="帮我看下品牌最近的包装舆情">查看舆情</button><button type="button" class="suggest" data-prompt="以后给我筛达人，先看近期有没有实拍，再比较互动量">调整排序</button></div>
         <label class="sr" for="message">消息</label><textarea id="message" rows="3" maxlength="1000" placeholder="输入你的运营需求…"></textarea>
-        <div class="compose-footer"><label class="sr" for="skill-select">选择 Skill</label><select id="skill-select"></select><button class="primary" id="send">发送</button></div>
+        <div class="compose-footer"><div class="compose-settings"><label class="sr" for="skill-select">选择 Skill</label><select id="skill-select"></select><label class="sr" for="product-select">所属产品</label><select id="product-select"><option value="daily">常备款</option><option value="family">家庭款</option></select></div><button class="primary" id="send">发送</button></div>
       </form>
     </section>
     <section class="panel" id="skills" hidden><div class="page-head"><div><h1>Skill 管理</h1><p>私有方法可以反复试用，共享版本由管理员发布。</p></div></div><div id="skill-list" class="cards"></div><h2 class="section-title">发布草案</h2><div id="proposals" class="cards"></div></section>
+    <section class="panel" id="knowledge" hidden>
+      <div class="page-head"><div><h1>品牌知识库</h1><p>查看已生效的资料，管理员可导入带文字层的 PDF。</p></div><span class="chip">SQLite 向量检索</span></div>
+      <form id="knowledge-form" class="job-form" hidden>
+        <label>资料标题<input name="title" maxlength="120" required></label>
+        <label>资料 ID <span class="muted">同一产品下沿用 ID，上传后生成新版本。</span><input name="key" pattern="[a-z0-9][a-z0-9-]*" required maxlength="48" placeholder="例如 daily-usage-guide"></label>
+        <label>所属产品<select name="product"><option value="daily">常备款</option><option value="family">家庭款</option></select></label>
+        <label>PDF 文件<input name="file" type="file" accept="application/pdf,.pdf" required></label>
+        <button class="primary">解析并入库</button><output id="knowledge-result"></output>
+      </form>
+      <h2 class="section-title">生效资料</h2><div id="knowledge-list" class="cards" aria-live="polite"></div>
+    </section>
     <section class="panel" id="handoff" hidden><div class="page-head"><div><h1>生文交接</h1><p>核对配置后，将任务交给 Mock 生文接口。</p></div><span class="chip">Mock</span></div>
       <form id="job-form" class="job-form">
         <label>卖点<input name="sellingPoint" required maxlength="200"></label><label>人设<input name="persona" required maxlength="200"></label><label>体裁<input name="format" required maxlength="200"></label>

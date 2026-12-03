@@ -6,6 +6,7 @@ import express from 'express';
 import { runAgent, modelInfo } from './agent.js';
 import { actors, creators } from './seed.js';
 import { AppError, createStore } from './store.js';
+import { createRag } from './rag.js';
 
 function requireText(value, label, limit) {
   if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new AppError(400, `${label}需填写，最多 ${limit} 字。`);
@@ -23,15 +24,19 @@ function patch(body) {
   return changes;
 }
 
-export function createApp({ store, agent = runAgent } = {}) {
+export function createApp({ store, agent = runAgent, rag } = {}) {
   if (!store) {
     const path = process.env.ANC_DB || (process.env.VERCEL ? join(tmpdir(), 'anc-demo.sqlite') : '.data/anc.sqlite');
     mkdirSync(dirname(path), { recursive: true });
     store = createStore(path);
+    rag ??= createRag(path === ':memory:' ? path : `${path}.knowledge`);
   }
+  rag ??= createRag();
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '20kb' }));
+  const json = express.json({ limit: '20kb' });
+  const pdfJson = express.json({ limit: '2900kb' });
+  app.use((req, res, next) => (req.path === '/api/knowledge/documents' && req.method === 'POST' ? pdfJson : json)(req, res, next));
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'same-origin');
@@ -61,6 +66,19 @@ export function createApp({ store, agent = runAgent } = {}) {
     turns: store.turns(req.workspace, req.actor.id),
   });
   api.get('/state', (req, res) => res.json(snapshot(req)));
+  api.get('/knowledge/documents', async (req, res) => res.json(await rag.documents(req.workspace)));
+  api.post('/knowledge/documents', async (req, res) => {
+    if (req.actor.role !== 'admin') throw new AppError(403, '由管理员导入和更新品牌资料。');
+    const { product } = req.body;
+    if (!['daily', 'family'].includes(product)) throw new AppError(400, '请选择所属产品。');
+    const key = requireText(req.body.key, '资料 ID', 48);
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(key)) throw new AppError(400, '资料 ID 使用小写字母、数字和连字符。');
+    const title = requireText(req.body.title, '资料标题', 120);
+    const encoded = requireText(req.body.pdf, 'PDF 文件', 2_800_000);
+    if (!/^[a-zA-Z0-9+/]+={0,2}$/.test(encoded)) throw new AppError(400, 'PDF 文件编码无效。');
+    const result = await rag.ingestPdf(req.workspace, { product, key, title, pdf: Buffer.from(encoded, 'base64') });
+    res.status(result.unchanged ? 200 : 201).json(result);
+  });
   api.post('/identity', (req, res) => {
     store.switchActor(req.workspace, req.body.id);
     req.actor = store.actor(req.workspace);
@@ -80,8 +98,10 @@ export function createApp({ store, agent = runAgent } = {}) {
     if (modelInfo.mode === 'live') store.reserveLiveRun(req.workspace);
     running.add(key);
     try {
-      const output = await agent({ skill, message, history, product });
-      const turn = { ...output, id: randomUUID(), message, time: Date.now(), skill: { id: skill.id, name: skill.name, version: skill.version } };
+      await rag.ready();
+      const context = history.filter(turn => (turn.product || 'daily') === product);
+      const output = await agent({ skill, message, history: context, product, searchBrand: query => rag.search(query, product, req.workspace) });
+      const turn = { ...output, id: randomUUID(), message, product, time: Date.now(), skill: { id: skill.id, name: skill.name, version: skill.version } };
       store.addTurn(req.workspace, req.actor.id, turn);
       res.json(turn);
     } finally {

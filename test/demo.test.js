@@ -1,15 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createApp } from '../src/app.js';
 import { createStore } from '../src/store.js';
-import { searchBrand } from '../src/rag.js';
+import { createRag } from '../src/rag.js';
+import { parsePdf } from '../src/pdf.js';
 
-test('RAG supplements a missing scene tag and excludes stale and wrong products', () => {
-  const hits = searchBrand('通勤外出装');
+test('real PDF extraction and vector RAG with version and product filters', async t => {
+  const rag = createRag();
+  t.after(() => rag.close());
+  const pdf = await readFile(new URL('../fixtures/daily-spec-v2.pdf', import.meta.url));
+  const parsed = await parsePdf(pdf);
+  assert.equal(parsed.pageCount, 2);
+  assert.match(parsed.pages[0].text, /独立小袋/);
+  const hits = await rag.search('通勤时怎么随身带', 'daily', 'first');
   const valid = hits.find(doc => doc.id === 'A-01');
-  assert.ok(valid?.channels.includes('概念向量'));
-  assert.ok(!valid.channels.includes('标签'));
+  assert.ok(valid?.channels.includes('向量召回'));
+  assert.equal(valid.page, 1);
+  assert.equal(valid.keyword, 0);
   assert.ok(!hits.some(doc => ['A-00', 'B-01'].includes(doc.id)));
+  const updatedPdf = await readFile(new URL('../fixtures/daily-travel-update.pdf', import.meta.url));
+  const changed = await rag.ingestPdf('first', { key: 'daily-spec', title: '出行收纳指南', product: 'daily', pdf: updatedPdf });
+  assert.equal(changed.version, 3);
+  assert.equal(changed.pages, 1);
+  const scoped = await rag.search('拉链防潮怎么收纳', 'daily', 'first');
+  assert.ok(scoped.some(doc => doc.id === changed.evidenceKey && doc.text.includes('防潮收纳包')));
+  assert.ok(!scoped.some(doc => doc.id === 'A-01' || doc.id === 'A-00'));
+  assert.ok((await rag.documents('second')).some(doc => doc.evidenceKey === 'A-01' && doc.version === 2));
+  assert.ok(!(await rag.documents('second')).some(doc => doc.evidenceKey === changed.evidenceKey));
+  assert.equal((await rag.ingestPdf('first', { key: 'daily-spec', title: '出行收纳指南', product: 'daily', pdf: updatedPdf })).unchanged, true);
 });
 
 test('live model quota is enforced separately for each demo workspace', t => {
@@ -26,11 +45,13 @@ test('live model quota is enforced separately for each demo workspace', t => {
 
 test('Pi demo, Skill lifecycle, workspace boundaries, and idempotent handoff', async t => {
   const store = createStore();
-  const server = createApp({ store }).listen(0);
+  const rag = createRag();
+  const server = createApp({ store, rag }).listen(0);
   await new Promise(resolve => server.once('listening', resolve));
   t.after(async () => {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     store.close();
+    rag.close();
   });
   const home = 'http://127.0.0.1:' + server.address().port;
   function client() {
@@ -72,7 +93,15 @@ test('Pi demo, Skill lifecycle, workspace boundaries, and idempotent handoff', a
   const colleague = await api('/identity', 'POST', { id: 'chen' });
   assert.ok(!colleague.skills.some(skill => skill.id === privateSkill.id));
   await api('/skills/' + privateSkill.id, 'PATCH', { ranking: 'engagement', baseVersion: 2 }, 404);
+  const bytes = await readFile(new URL('../fixtures/daily-travel-update.pdf', import.meta.url));
+  const upload = { key: 'travel-notes', title: '出行指南', product: 'daily', pdf: bytes.toString('base64') };
+  await api('/knowledge/documents', 'POST', upload, 403);
   await api('/identity', 'POST', { id: 'admin' });
+  await api('/knowledge/documents', 'POST', { ...upload, pdf: Buffer.from('invalid pdf').toString('base64') }, 400);
+  const uploaded = await api('/knowledge/documents', 'POST', upload, 201);
+  assert.equal(uploaded.chunks, 1);
+  assert.ok((await api('/knowledge/documents')).some(doc => doc.evidenceKey === uploaded.evidenceKey));
+  assert.ok(!(await outsider('/knowledge/documents')).some(doc => doc.evidenceKey === uploaded.evidenceKey));
   const published = await api('/proposals/' + proposal.id + '/publish', 'POST', {});
   assert.equal(published.version, 2);
   assert.equal(published.ranking, 'hands-on');
