@@ -217,6 +217,10 @@ main {
   color: var(--ink);
   margin-bottom: 5px;
 }
+.empty p {
+  max-width: 64ch;
+  margin-bottom: 13px;
+}
 .turn {
   margin: 20px 0;
   display: grid;
@@ -278,6 +282,54 @@ main {
   display: flex;
   gap: 7px;
   flex-wrap: wrap;
+}
+.composer-input {
+  padding-top: 9px;
+}
+.selected-skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  background: #e6eee2;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 650;
+  padding: 3px 4px 3px 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.remove-skill {
+  flex: 0 0 25px;
+  min-height: 25px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 17px;
+  line-height: 1;
+}
+.remove-skill:hover,
+.suggest[aria-pressed="true"] {
+  background: #e6eee2;
+  border-color: #8ca58e;
+}
+.remove-skill:hover {
+  background: #d4e3d1;
+}
+.example-picker {
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.example-picker summary {
+  cursor: pointer;
+}
+.example-picker .suggestions {
+  margin-top: 7px;
 }
 .compose-settings {
   display: flex;

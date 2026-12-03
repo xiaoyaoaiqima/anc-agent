@@ -1,6 +1,11 @@
 const byId = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const rank = value => value === 'hands-on' ? '近期实拍优先' : '互动表现优先';
+const examples = {
+  creators: { skill: 'creator-match', message: '我在为演示品牌 A 的常备款奶粉准备一轮小红书内容，目标人群是关注亲子出游和通勤收纳的家庭。请推荐 3 位达人，每位附一条近期作品依据和适合的内容体裁。卖点请引用品牌资料，并注明 PDF 页码（如有）。' },
+  sentiment: { skill: 'sentiment', message: '我想复盘演示品牌 A 常备款奶粉的包装舆情。请把样例反馈按包装辨认和出行收纳分类，每个主题附一条反馈来源，区分用户表达和品牌资料能确认的事实。' },
+  preference: { skill: 'creator-match', message: '以后给我筛演示品牌 A 常备款的达人，先看近期作品有没有真实使用实拍，再比较互动量。请整理一份可以复用的排序规则草稿，供我确认后保存。' },
+};
 let state;
 let inspected;
 let pendingEdit;
@@ -55,7 +60,7 @@ function renderTurns() {
         ${turn.draft ? `<button class="secondary" data-draft="${escape(turn.id)}">查看规则草稿</button>` : ''}
         ${turn.suggested ? `<button class="secondary" data-job="${escape(turn.id)}">核对生文配置</button>` : ''}
       </div>
-    </article>`).join('') : '<div class="empty"><strong>开始一个运营任务</strong>试试达人匹配、品牌舆情，或者在对话里调整筛选偏好。</div>';
+    </article>`).join('') : `<div class="empty"><strong>示例需求 · 达人匹配</strong><p>${escape(examples.creators.message)}</p><button type="button" class="secondary" data-example="creators">填入完整示例</button></div>`;
 }
 function renderTrace(turn) {
   inspected = turn?.id;
@@ -88,10 +93,20 @@ function render() {
   byId('identity').value = state.actor.id;
   byId('knowledge-form').hidden = state.actor.role !== 'admin';
   byId('skill-select').innerHTML = '<option value="">自动匹配 Skill</option>' + state.skills.map(skill => `<option value="${escape(skill.id)}">${escape(skill.name)} · v${skill.version}</option>`).join('');
-  byId('skill-select').value = state.skills.some(skill => skill.id === currentSkill) ? currentSkill : '';
+  selectSkill(currentSkill);
   renderTurns();
   renderTrace(state.turns.find(turn => turn.id === inspected) || state.turns.at(-1));
   renderManagement();
+}
+function selectSkill(id, { focus = false } = {}) {
+  const skill = state?.skills.find(item => item.id === id);
+  byId('skill-select').value = skill?.id || '';
+  byId('selected-skill').hidden = !skill;
+  byId('selected-skill-name').textContent = skill ? `${skill.name} · v${skill.version}` : '';
+  document.querySelectorAll('[data-skill]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.skill === skill?.id));
+  });
+  if (focus) byId('message').focus();
 }
 async function refresh() {
   state = await api('/state');
@@ -125,10 +140,8 @@ function fillJob(config) {
   jobKey = undefined;
 }
 document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => show(button.dataset.tab)));
-document.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => {
-  byId('message').value = button.dataset.prompt;
-  byId('message').focus();
-}));
+byId('skill-select').addEventListener('change', event => selectSkill(event.target.value));
+byId('remove-skill').addEventListener('click', () => selectSkill('', { focus: true }));
 byId('identity').addEventListener('change', async event => {
   try {
     state = await api('/identity', 'POST', { id: event.target.value });
@@ -191,8 +204,15 @@ byId('edit-form').addEventListener('submit', async event => {
 document.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button || !state) return;
-  const { inspect, draft, job, edit, fork, propose, publish } = button.dataset;
+  const { inspect, draft, job, edit, fork, propose, publish, skill, example } = button.dataset;
   try {
+    if (skill) selectSkill(skill, { focus: true });
+    if (example) {
+      const scenario = examples[example];
+      byId('product-select').value = 'daily';
+      byId('message').value = scenario.message;
+      selectSkill(scenario.skill, { focus: true });
+    }
     if (inspect) renderTrace(state.turns.find(turn => turn.id === inspect));
     if (draft) {
       const turn = state.turns.find(item => item.id === draft);

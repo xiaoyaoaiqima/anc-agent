@@ -54,12 +54,12 @@ function scriptedStream(model, context) {
     } else if (!isSentiment && !results.find_creators) {
       call('find_creators', {});
     } else {
-      const citations = results.brand_search.map(doc => `[${doc.id}] ${doc.title}`).join('、');
+      const citations = results.brand_search.map(doc => `[${doc.id}] ${doc.title}（${doc.source}）`).join('、');
       const basis = citations ? `\n\n品牌依据：${citations}。` : '\n\n本次没有找到匹配的有效品牌资料。';
       if (isSentiment) {
         reply(`样例舆情集中在包装辨认和收纳。\n\n${results.summarize_sentiment.map(row => `• ${row.text} [${row.id}]`).join('\n')}${basis}`);
       } else {
-        reply(`建议按${results.find_creators.ranking === 'hands-on' ? '实际使用证据' : '互动表现'}排序，优先核对近期作品：\n\n${results.find_creators.results.map(row => `• ${row.name} — ${row.evidence}`).join('\n')}${basis}`);
+        reply(`建议按${results.find_creators.ranking === 'hands-on' ? '实际使用证据' : '互动表现'}排序，优先核对近期作品：\n\n${results.find_creators.results.map(row => `• ${row.name} — ${row.evidence}。体裁：${row.format}。`).join('\n')}${basis}`);
       }
     }
     const reason = content.type === 'toolCall' ? 'toolUse' : 'stop';
