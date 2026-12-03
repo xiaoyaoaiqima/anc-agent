@@ -99,6 +99,16 @@ textarea:focus-visible {
   align-items: center;
   gap: 18px;
 }
+.source-link {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--green);
+  white-space: nowrap;
+}
+.source-link:hover,
+.source-link:focus-visible {
+  text-decoration: underline;
+}
 .mode,
 .chip {
   white-space: nowrap;
@@ -473,5 +483,8 @@ dialog::backdrop {
     flex-direction: column;
     align-items: flex-end;
     gap: 3px;
+  }
+  .source-link {
+    font-size: 12px;
   }
 }
