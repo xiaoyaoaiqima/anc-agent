@@ -334,7 +334,23 @@ main {
 .compose-settings {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 7px;
+}
+.product-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--muted);
+  padding-left: 8px;
+  font-size: 13px;
+}
+.scope-brand {
+  color: var(--green);
+  font-weight: 650;
+  white-space: nowrap;
 }
 .compose-footer {
   align-items: center;

@@ -41,7 +41,17 @@
           <div id="selected-skill" class="selected-skill" hidden><span id="selected-skill-name"></span><button type="button" class="remove-skill" id="remove-skill" aria-label="移除 Skill 标签">×</button></div>
           <label class="sr" for="message">消息</label><textarea id="message" rows="3" maxlength="1000" placeholder="输入你的运营需求…"></textarea>
         </div>
-        <div class="compose-footer"><div class="compose-settings"><label class="sr" for="skill-select">选择 Skill</label><select id="skill-select"></select><label class="sr" for="product-select">所属产品</label><select id="product-select"><option value="daily">常备款</option><option value="family">家庭款</option></select></div><button class="primary" id="send">发送</button></div>
+        <div class="compose-footer">
+          <div class="compose-settings">
+            <label class="sr" for="skill-select">选择 Skill</label><select id="skill-select"></select>
+            <div class="product-scope" role="group" aria-label="资料范围">
+              <span class="scope-brand">演示品牌 A</span><span aria-hidden="true">/</span>
+              <label class="sr" for="product-select">所属产品</label>
+              <select id="product-select"><option value="daily">常备款</option><option value="family">家庭款</option></select>
+            </div>
+          </div>
+          <button class="primary" id="send">发送</button>
+        </div>
         <details class="example-picker"><summary>示例需求</summary><div class="suggestions"><button type="button" class="suggest" data-example="creators">达人匹配示例</button><button type="button" class="suggest" data-example="sentiment">舆情分析示例</button><button type="button" class="suggest" data-example="preference">保存筛选偏好示例</button></div></details>
       </form>
     </section>
