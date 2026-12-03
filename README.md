@@ -12,7 +12,9 @@ npm test
 npm start
 ```
 
-打开 <http://localhost:3400>。默认在 Pi SDK 的真实 Agent 循环中运行脚本模型：工具调用、检索、版本保存和 Mock HTTP 交接实际执行。文本由固定模型适配器生成，便于复现，无需 API 密钥。用环境变量 `OPENAI_API_KEY` 与 `ANC_MODEL` 配置 Pi 支持的 OpenAI 模型后可启用实时模型。公开演示默认使用脚本模式。
+打开 <http://localhost:3400>。没有配置模型密钥时，Pi SDK 用脚本模型运行实际的工具循环，便于复现。配置服务端环境变量 `DEEPSEEK_API_KEY` 启用实时 DeepSeek，默认模型为 `deepseek-flash`，可用 `ANC_MODEL` 覆盖。也支持 `OPENAI_API_KEY` 加 `ANC_MODEL`。勿将密钥放进公开代码或前端配置。[公开演示](https://anc-agent.vercel.app/)
+
+实时模式限制每个演示工作区 10 分钟最多 12 次调用，并限制同一数据库 24 小时最多 120 次。Vercel 实例的 SQLite 是临时数据库，生产环境可在模型侧另设账户配额。
 
 ## 演示路径
 

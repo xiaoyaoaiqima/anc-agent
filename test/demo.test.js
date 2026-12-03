@@ -12,6 +12,18 @@ test('RAG supplements a missing scene tag and excludes stale and wrong products'
   assert.ok(!hits.some(doc => ['A-00', 'B-01'].includes(doc.id)));
 });
 
+test('live model quota is enforced separately for each demo workspace', t => {
+  const store = createStore();
+  t.after(() => store.close());
+  const first = store.ensureWorkspace();
+  const second = store.ensureWorkspace();
+  const now = Date.now();
+  for (let request = 0; request < 12; request++) store.reserveLiveRun(first, now);
+  assert.throws(() => store.reserveLiveRun(first, now), { status: 429 });
+  store.reserveLiveRun(second, now);
+  store.reserveLiveRun(first, now + 600001);
+});
+
 test('Pi demo, Skill lifecycle, workspace boundaries, and idempotent handoff', async t => {
   const store = createStore();
   const server = createApp({ store }).listen(0);

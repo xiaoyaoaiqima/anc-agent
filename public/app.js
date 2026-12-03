@@ -70,7 +70,7 @@ function renderManagement() {
 }
 function render() {
   const currentSkill = byId('skill-select').value;
-  byId('mode').textContent = state.mode === 'live' ? '实时模型' : '脚本模型 · 公开演示';
+  byId('mode').textContent = state.mode === 'live' ? `实时模型 · ${state.model.id}` : '脚本模型 · 公开演示';
   byId('identity').innerHTML = state.actors.map(actor => `<option value="${actor.id}">${escape(actor.name)} · ${actor.role === 'admin' ? '管理员' : '运营'}</option>`).join('');
   byId('identity').value = state.actor.id;
   byId('skill-select').innerHTML = '<option value="">自动匹配 Skill</option>' + state.skills.map(skill => `<option value="${escape(skill.id)}">${escape(skill.name)} · v${skill.version}</option>`).join('');

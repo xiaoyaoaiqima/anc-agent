@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
-import { runAgent, modelMode } from './agent.js';
+import { runAgent, modelInfo } from './agent.js';
 import { actors, creators } from './seed.js';
 import { AppError, createStore } from './store.js';
 
@@ -55,7 +55,7 @@ export function createApp({ store, agent = runAgent } = {}) {
     next();
   });
   const snapshot = req => ({
-    actor: req.actor, actors: Object.values(actors), mode: modelMode,
+    actor: req.actor, actors: Object.values(actors), mode: modelInfo.mode, model: modelInfo,
     skills: store.listSkills(req.workspace, req.actor.id),
     proposals: store.proposals(req.workspace, req.actor.id),
     turns: store.turns(req.workspace, req.actor.id),
@@ -77,6 +77,7 @@ export function createApp({ store, agent = runAgent } = {}) {
     const product = req.body.product === 'family' ? 'family' : 'daily';
     const key = `${req.workspace}:${req.actor.id}`;
     if (running.has(key) || running.size >= 10) throw new AppError(429, '已有任务正在处理，请稍后再试。');
+    if (modelInfo.mode === 'live') store.reserveLiveRun(req.workspace);
     running.add(key);
     try {
       const output = await agent({ skill, message, history, product });

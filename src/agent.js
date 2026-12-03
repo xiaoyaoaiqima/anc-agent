@@ -7,8 +7,12 @@ import { creators, sentiment } from './seed.js';
 import { searchBrand } from './rag.js';
 
 const runtimeDir = join(tmpdir(), 'anc-agent-runtime');
-const live = Boolean(process.env.ANC_MODEL && process.env.OPENAI_API_KEY);
-export const modelMode = live ? 'live' : 'scripted';
+const provider = process.env.DEEPSEEK_API_KEY ? 'deepseek'
+  : process.env.ANC_MODEL && process.env.OPENAI_API_KEY ? 'openai' : 'anc-fixture';
+const live = provider !== 'anc-fixture';
+const modelId = provider === 'deepseek' ? process.env.ANC_MODEL || 'deepseek-flash'
+  : live ? process.env.ANC_MODEL : 'scripted';
+export const modelInfo = { mode: live ? 'live' : 'scripted', provider, id: modelId };
 let runtimePromise;
 
 const textOf = message => typeof message?.content === 'string'
@@ -80,8 +84,9 @@ async function makeRuntime() {
 
 export async function runAgent({ skill, message, history, product }) {
   const runtime = await (runtimePromise ||= makeRuntime());
-  const model = live ? runtime.getModel('openai', process.env.ANC_MODEL) : runtime.getModel('anc-fixture', 'scripted');
-  if (!model) throw new Error('配置的模型不可用。');
+  const configured = runtime.getModel(provider, modelId);
+  if (!configured) throw new Error('配置的模型不可用。');
+  const model = { ...configured, maxTokens: Math.min(configured.maxTokens, 1200) };
   const trace = [];
   const evidence = new Map();
   let draft;

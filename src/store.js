@@ -20,6 +20,8 @@ export function createStore(path = ':memory:') {
     CREATE TABLE IF NOT EXISTS proposals(workspace TEXT, id TEXT, actor TEXT, body TEXT, PRIMARY KEY(workspace,id));
     CREATE TABLE IF NOT EXISTS chats(workspace TEXT, actor TEXT, id TEXT, turn TEXT, PRIMARY KEY(workspace,actor,id));
     CREATE TABLE IF NOT EXISTS jobs(workspace TEXT, actor TEXT, token TEXT, id TEXT, body TEXT, PRIMARY KEY(workspace,actor,token));
+    CREATE TABLE IF NOT EXISTS live_runs(workspace TEXT, started_at INTEGER);
+    CREATE INDEX IF NOT EXISTS live_runs_started ON live_runs(started_at);
   `);
   const run = (sql, ...args) => database.prepare(sql).run(...args);
   const get = (sql, ...args) => database.prepare(sql).get(...args);
@@ -77,6 +79,16 @@ export function createStore(path = ':memory:') {
     },
     actor(workspace) {
       return actors[get('SELECT actor FROM workspaces WHERE id=?', workspace).actor];
+    },
+    reserveLiveRun(workspace, now = Date.now()) {
+      return transaction(() => {
+        const dayAgo = now - 86400000;
+        run('DELETE FROM live_runs WHERE started_at<=?', dayAgo);
+        const total = get('SELECT count(*) AS n FROM live_runs').n;
+        const recent = get('SELECT count(*) AS n FROM live_runs WHERE workspace=? AND started_at>?', workspace, now - 600000).n;
+        if (total >= 120 || recent >= 12) throw new AppError(429, '公开演示达到模型调用限额，请稍后再试。');
+        run('INSERT INTO live_runs VALUES (?,?)', workspace, now);
+      });
     },
     switchActor(workspace, id) {
       if (!Object.hasOwn(actors, id)) throw new AppError(400, '未知演示身份。');
