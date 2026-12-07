@@ -1,0 +1,8 @@
+.data/
+.next/
+.env*
+!.env.example
+.video_agent/
+out/
+node_modules/
+*.sqlite*
