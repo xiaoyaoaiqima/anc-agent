@@ -120,17 +120,17 @@ export default function WorkBibleAndOutlinePage({ params }) {
   }
 
   if (!work) {
-    return <div className="muted" style={{ fontSize: 14 }}>{error || '正在加载作品设定与大纲…'}</div>;
+    return <div className="muted wb-text-md">{error || '正在加载作品设定与大纲…'}</div>;
   }
 
   const bibleLocked = Boolean(work.bibleMd.trim());
 
   return (
-    <div style={{ maxWidth: 1040, margin: '0 auto' }}>
+    <div className="wb-container-md">
       <div className="wb-page-head">
         <div>
           <h1>《{work.title}》 · 设定与大纲</h1>
-          <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+          <div className="muted wb-text-sm wb-mt-6">
             正史版本 v{work.canonRevision} · {bibleLocked ? '✓ 设定已锁定' : '待锁定设定'} · {work.chapters.length ? `已建 ${work.chapters.length} 章` : '待建章节'}
           </div>
         </div>
@@ -145,14 +145,14 @@ export default function WorkBibleAndOutlinePage({ params }) {
       {notice && <div className="wb-alert wb-alert-ok">{notice}</div>}
       {busy && <div className="wb-alert wb-alert-info">{busy}</div>}
 
-      <section className="wb-card" style={{ marginBottom: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-          <h2 style={{ fontSize: 16 }}>① 作品设定卡（世界环境 / 人设 / 金手指 / 硬约束）</h2>
+      <section className="wb-card wb-mb-20">
+        <div className="wb-row-between wb-mb-12">
+          <h2 className="wb-title-md">① 作品设定卡（世界环境 / 人设 / 金手指 / 硬约束）</h2>
           <span className="chip">{bibleLocked ? '已锁定正史' : '未锁定'}</span>
         </div>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        <div className="wb-row wb-mb-12">
           <input
-            className="wb-input"
+            className="wb-input wb-flex-1"
             value={premise}
             onChange={e => setPremise(e.target.value)}
             placeholder="补充修改意见或新构想（可选），点右侧让 AI 重新生成设定卡…"
@@ -162,28 +162,27 @@ export default function WorkBibleAndOutlinePage({ params }) {
           </button>
         </div>
         <textarea
-          className="wb-textarea"
+          className="wb-textarea wb-mono"
           rows={12}
           value={bibleDraft}
           onChange={e => setBibleDraft(e.target.value)}
           placeholder="## 一、世界与环境&#10;## 二、核心人设&#10;## 三、金手指与核心卖点&#10;## 四、不可违背的硬约束"
-          style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
         />
-        <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+        <div className="wb-mt-12 wb-row-right">
           <button type="button" className="wb-btn-primary" disabled={Boolean(busy) || !bibleDraft.trim()} onClick={handleSaveBible}>
             确认并锁定设定卡
           </button>
         </div>
       </section>
 
-      <section className="wb-card" style={{ opacity: bibleLocked ? 1 : 0.65 }}>
-        <h2 style={{ fontSize: 16, marginBottom: 12 }}>② 第一部分情节大纲与分章目标</h2>
+      <section className={`wb-card${bibleLocked ? '' : ' wb-dim'}`}>
+        <h2 className="wb-title-md wb-mb-12">② 第一部分情节大纲与分章目标</h2>
         {!bibleLocked ? (
-          <p className="muted" style={{ fontSize: 13.5 }}>请先完成并锁定上方「① 作品设定卡」，再规划情节大纲。</p>
+          <p className="muted wb-text-md">请先完成并锁定上方「① 作品设定卡」，再规划情节大纲。</p>
         ) : (
           <>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', marginBottom: 12 }}>
-              <div style={{ flex: 1 }}>
+            <div className="wb-row-end wb-mb-12">
+              <div className="wb-flex-1">
                 <label className="wb-label">第一部分剧情方向</label>
                 <input
                   className="wb-input"
@@ -194,7 +193,7 @@ export default function WorkBibleAndOutlinePage({ params }) {
               </div>
               <div>
                 <label className="wb-label">章数</label>
-                <select className="wb-select" style={{ width: 'auto' }} value={chapterCount} onChange={e => setChapterCount(Number(e.target.value))}>
+                <select className="wb-select wb-select-auto" value={chapterCount} onChange={e => setChapterCount(Number(e.target.value))}>
                   {[2, 3, 4, 5].map(n => <option key={n} value={n}>{n} 章</option>)}
                 </select>
               </div>
@@ -204,37 +203,34 @@ export default function WorkBibleAndOutlinePage({ params }) {
             </div>
 
             <textarea
-              className="wb-textarea"
+              className="wb-textarea wb-mb-14"
               rows={5}
               value={outlineDraft}
               onChange={e => setOutlineDraft(e.target.value)}
               placeholder="第一部分整体情节大纲…"
-              style={{ marginBottom: 14 }}
             />
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span className="wb-label" style={{ margin: 0 }}>分章目标计划</span>
+            <div className="wb-row-between wb-mb-8">
+              <span className="wb-label">分章目标计划</span>
               <button
                 type="button"
-                className="wb-btn-secondary"
-                style={{ padding: '4px 10px', fontSize: 12 }}
+                className="wb-btn-secondary wb-btn-xs"
                 onClick={() => setChapterPlan(prev => [...prev, { ordinal: prev.length + 1, title: `第${prev.length + 1}章`, goal: '' }])}
               >+ 增加一章</button>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="wb-stack">
               {chapterPlan.map((item, idx) => (
-                <div key={item.ordinal} style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line)', background: '#f6f8f2' }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
-                    <strong style={{ fontSize: 13 }}>第 {item.ordinal} 章</strong>
+                <div key={item.ordinal} className="wb-plan-item">
+                  <div className="wb-row wb-mb-8">
+                    <strong className="wb-text-sm wb-shrink-0">第 {item.ordinal} 章</strong>
                     <input
-                      className="wb-input"
-                      style={{ padding: '6px 9px' }}
+                      className="wb-input wb-input-sm wb-flex-1"
                       value={item.title}
                       onChange={e => setChapterPlan(prev => prev.map((c, i) => i === idx ? { ...c, title: e.target.value } : c))}
                     />
                   </div>
                   <textarea
-                    className="wb-textarea"
+                    className="wb-textarea wb-input-sm"
                     rows={2}
                     value={item.goal}
                     onChange={e => setChapterPlan(prev => prev.map((c, i) => i === idx ? { ...c, goal: e.target.value } : c))}
@@ -243,7 +239,7 @@ export default function WorkBibleAndOutlinePage({ params }) {
               ))}
             </div>
 
-            <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
+            <div className="wb-mt-14 wb-row-right">
               <button type="button" className="wb-btn-primary" disabled={Boolean(busy) || !outlineDraft.trim() || !chapterPlan.length} onClick={handleApplyOutline}>
                 锁定大纲并进入「章节写作」 →
               </button>

@@ -10,10 +10,10 @@ function NovelShell({ children }) {
 
   if (authBlocked) {
     return (
-      <div className="wb-card" style={{ maxWidth: 480, margin: '80px auto' }}>
-        <h2 style={{ marginBottom: 8 }}>请先登录</h2>
-        <p className="muted" style={{ marginBottom: 16 }}>小说创作工作台与当前账号工作区绑定，请先在首页登录后返回。</p>
-        <a href="/" className="wb-btn-primary" style={{ display: 'inline-block' }}>前往首页登录</a>
+      <div className="wb-card wb-auth-box">
+        <h2 className="wb-mb-8">请先登录</h2>
+        <p className="muted wb-mb-16">小说创作工作台与当前账号工作区绑定，请先在首页登录后返回。</p>
+        <a href="/" className="wb-btn-primary wb-inline-block">前往首页登录</a>
       </div>
     );
   }
@@ -28,11 +28,10 @@ function NovelShell({ children }) {
           <a href="/">品牌营销工作台</a>
           <Link href="/novel/ideation" className="active">小说创作工作台</Link>
         </nav>
-        <div className="identity" style={{ marginLeft: 'auto' }}>
+        <div className="identity wb-top-right">
           <span>创作模型</span>
           <select
-            className="wb-select"
-            style={{ width: 'auto', padding: '5px 10px', fontSize: 13 }}
+            className="wb-select wb-select-auto"
             value={selectedModel}
             onChange={e => setSelectedModel(e.target.value)}
           >
@@ -48,7 +47,7 @@ function NovelShell({ children }) {
           </Link>
           <div className="sidebar-scroll">
             <h2>前期筹备与参考</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 18 }}>
+            <div className="wb-stack-sm wb-nav-section">
               <Link href="/novel/ideation" className={`nav${pathname.startsWith('/novel/ideation') ? ' active' : ''}`}>
                 <span>💡 灵感立项</span>
               </Link>
@@ -58,20 +57,20 @@ function NovelShell({ children }) {
             </div>
 
             <h2>我的原创作品</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="wb-stack">
               {works.map(item => {
                 const isThisWork = pathname.startsWith(`/novel/works/${item.id}`);
                 const isBible = pathname === `/novel/works/${item.id}/bible`;
                 const isWrite = pathname === `/novel/works/${item.id}/write`;
                 return (
                   <div key={item.id} className={`wb-work-group${isThisWork ? ' active' : ''}`}>
-                    <div style={{ padding: '2px 8px 4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span style={{ fontWeight: 650, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>《{item.title}》</span>
-                      <span className="muted" style={{ fontSize: 11.5, color: item.dirtyFromChapter !== null ? '#8a5300' : undefined, flexShrink: 0 }}>
+                    <div className="wb-work-header">
+                      <span className="wb-work-title">《{item.title}》</span>
+                      <span className={`wb-text-xs wb-shrink-0 ${item.dirtyFromChapter !== null ? 'wb-warn-text' : 'muted'}`}>
                         {item.dirtyFromChapter !== null ? '待重审' : `${item.committedCount}/${item.chapterCount}章`}
                       </span>
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <div className="wb-stack-xs">
                       <Link href={`/novel/works/${item.id}/bible`} className={`wb-subnav${isBible ? ' active' : ''}`}>
                         ① 设定与大纲
                       </Link>
@@ -83,7 +82,7 @@ function NovelShell({ children }) {
                 );
               })}
               {!works.length && (
-                <p className="muted" style={{ padding: '4px 8px', fontSize: 12.5 }}>
+                <p className="muted wb-empty-note">
                   还没有作品，先在「灵感立项」和 AI 聊出书名吧。
                 </p>
               )}

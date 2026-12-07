@@ -170,15 +170,15 @@ export default function WorkChapterWritePage({ params }) {
   }
 
   if (!work) {
-    return <div className="muted" style={{ fontSize: 14 }}>{error || '正在加载写作画布…'}</div>;
+    return <div className="muted wb-text-md">{error || '正在加载写作画布…'}</div>;
   }
 
   if (!work.chapters.length) {
     return (
-      <div className="wb-card" style={{ maxWidth: 600, margin: '40px auto' }}>
-        <h2 style={{ marginBottom: 8 }}>《{work.title}》还没有章节骨架</h2>
-        <p className="muted" style={{ fontSize: 14, marginBottom: 16 }}>请先在「设定与大纲」锁定设定卡并拆出首批章节目标，再来专注写正文。</p>
-        <Link href={`/novel/works/${id}/bible`} className="wb-btn-primary" style={{ display: 'inline-block' }}>
+      <div className="wb-card wb-auth-box">
+        <h2 className="wb-mb-8">《{work.title}》还没有章节骨架</h2>
+        <p className="muted wb-mb-16">请先在「设定与大纲」锁定设定卡并拆出首批章节目标，再来专注写正文。</p>
+        <Link href={`/novel/works/${id}/bible`} className="wb-btn-primary wb-inline-block">
           前往「设定与大纲」 →
         </Link>
       </div>
@@ -186,11 +186,11 @@ export default function WorkChapterWritePage({ params }) {
   }
 
   return (
-    <div style={{ maxWidth: 1360, margin: '0 auto' }}>
+    <div className="wb-container-lg">
       <div className="wb-page-head">
         <div>
           <h1>《{work.title}》 · 章节写作</h1>
-          <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+          <div className="muted wb-text-sm wb-mt-6">
             正史 v{work.canonRevision} · 时点隔离（写第 N 章仅注入前序 1～N-1 章定稿）
           </div>
         </div>
@@ -203,20 +203,19 @@ export default function WorkChapterWritePage({ params }) {
       {notice && <div className="wb-alert wb-alert-ok">{notice}</div>}
       {busy && <div className="wb-alert wb-alert-info">{busy}{stageLabel ? `（${stageLabel}）` : ''}</div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '195px minmax(0, 1fr) 310px', gap: 16, alignItems: 'start' }}>
-        <section className="wb-card" style={{ padding: 12 }}>
-          <div className="wb-label" style={{ padding: '0 4px' }}>章节目录</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+      <div className="wb-write-grid">
+        <section className="wb-card wb-p-12">
+          <div className="wb-label">章节目录</div>
+          <div className="wb-stack-sm">
             {work.chapters.map(ch => (
               <button
                 key={ch.id}
                 type="button"
                 onClick={() => openChapter(ch.id)}
-                className={`nav${chapterId === ch.id ? ' active' : ''}`}
-                style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2, border: '1px solid var(--line)', padding: '8px 10px' }}
+                className={`nav wb-nav-card${chapterId === ch.id ? ' active' : ''}`}
               >
-                <span style={{ fontSize: 13, fontWeight: 600 }}>第 {ch.ordinal} 章 {ch.title}</span>
-                <span style={{ fontSize: 11, color: ch.needsReview ? '#8a5300' : ch.activeVersionId ? 'var(--green)' : 'var(--muted)' }}>
+                <span className="wb-title-sm">第 {ch.ordinal} 章 {ch.title}</span>
+                <span className={`wb-text-xs ${ch.needsReview ? 'wb-warn-text' : ch.activeVersionId ? 'wb-ok-text' : 'muted'}`}>
                   {ch.needsReview ? '⚠ 待重审' : ch.activeVersionId ? '✓ 已定稿' : '○ 待起草'}
                 </span>
               </button>
@@ -224,13 +223,13 @@ export default function WorkChapterWritePage({ params }) {
           </div>
         </section>
 
-        <section className="wb-card" style={{ minWidth: 0 }}>
+        <section className="wb-card">
           {chapterDetail && (
             <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+              <div className="wb-row-start-between">
                 <div>
-                  <h2 style={{ fontSize: 18 }}>第 {chapterDetail.ordinal} 章《{chapterDetail.title}》</h2>
-                  <p className="muted" style={{ marginTop: 5, fontSize: 13 }}>本章目标：{chapterDetail.goal || '自然推进剧情'}</p>
+                  <h2 className="wb-title-lg">第 {chapterDetail.ordinal} 章《{chapterDetail.title}》</h2>
+                  <p className="muted wb-mt-6 wb-text-sm">本章目标：{chapterDetail.goal || '自然推进剧情'}</p>
                 </div>
                 <button type="button" className="wb-btn-primary" disabled={Boolean(busy)} onClick={handleGenerate}>
                   起草并独立校对
@@ -238,42 +237,40 @@ export default function WorkChapterWritePage({ params }) {
               </div>
 
               {chapterDetail.needsReview && (
-                <div className="wb-alert wb-alert-warn" style={{ marginTop: 12, marginBottom: 0 }}>
+                <div className="wb-alert wb-alert-warn wb-mt-12">
                   ⚠ {chapterDetail.reviewReason || '前序章节已回改，请复核本章连续性。'}
                 </div>
               )}
 
               <input
-                className="wb-input"
+                className="wb-input wb-mt-12"
                 value={instruction}
                 onChange={e => setInstruction(e.target.value)}
                 placeholder="本轮起草补充指令（可选，如：对话更克制、结尾留钩子）"
-                style={{ marginTop: 12 }}
               />
 
               {busy && streamText && (
-                <div style={{ marginTop: 14, padding: 14, borderRadius: 8, background: 'var(--soft)', border: '1px solid var(--line)', whiteSpace: 'pre-wrap', fontSize: 14.5, lineHeight: 1.85 }}>
+                <div className="wb-stream-box">
                   {streamText}
                 </div>
               )}
 
               {(activeDraft || chapterDetail.activeBody) ? (
-                <div style={{ marginTop: 14 }}>
+                <div className="wb-mt-14">
                   <label className="wb-label">
                     {activeDraft ? '待确认草稿正文（可修改后再确认入正史）' : '当前已定稿正史正文'}
                   </label>
                   <textarea
-                    className="wb-textarea"
+                    className="wb-textarea wb-text-lg"
                     rows={18}
                     value={editBody}
                     onChange={e => setEditBody(e.target.value)}
-                    style={{ fontSize: 14.5, lineHeight: 1.85 }}
                   />
-                  <label className="wb-label" style={{ marginTop: 12 }}>
+                  <label className="wb-label wb-mt-12">
                     本章剧情摘要（供下一章确定性装配）
                   </label>
                   <input className="wb-input" value={editSummary} onChange={e => setEditSummary(e.target.value)} />
-                  <div style={{ marginTop: 14, display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                  <div className="wb-mt-14 wb-row-right">
                     {activeDraft && (
                       <button type="button" className="wb-btn-secondary" disabled={Boolean(busy)} onClick={() => handleReject(activeDraft.version.id)}>
                         拒绝草稿
@@ -291,7 +288,7 @@ export default function WorkChapterWritePage({ params }) {
                 </div>
               ) : (
                 !busy && (
-                  <div className="muted" style={{ marginTop: 20, padding: '44px 16px', textAlign: 'center', fontSize: 13.5, background: 'var(--soft)', borderRadius: 8, border: '1px dashed var(--line)' }}>
+                  <div className="muted wb-placeholder-box wb-mt-20">
                     点击右上角 <strong>「起草并独立校对」</strong>，开始生成第 {chapterDetail.ordinal} 章草稿。
                   </div>
                 )
@@ -300,21 +297,21 @@ export default function WorkChapterWritePage({ params }) {
           )}
         </section>
 
-        <aside style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <section className="wb-card" style={{ padding: 14 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>📚 参考书库借鉴（只读）</div>
+        <aside className="wb-stack-md">
+          <section className="wb-card wb-p-14">
+            <div className="wb-title-sm wb-mb-8">📚 参考书库借鉴（只读）</div>
             {referenceBooks.length ? (
-              <>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: selectedRefIds.length ? 8 : 0 }}>
+              <div className="wb-stack">
+                <div className="wb-row-wrap">
                   {referenceBooks.map(book => {
                     const checked = selectedRefIds.includes(book.id);
                     return (
                       <label key={book.id} className={`wb-pill${checked ? ' active' : ''}`}>
                         <input
                           type="checkbox"
+                          className="wb-hidden-check"
                           checked={checked}
                           onChange={() => setSelectedRefIds(prev => checked ? prev.filter(x => x !== book.id) : [...prev, book.id].slice(0, 3))}
-                          style={{ display: 'none' }}
                         />
                         《{book.title}》
                       </label>
@@ -323,52 +320,51 @@ export default function WorkChapterWritePage({ params }) {
                 </div>
                 {selectedRefIds.length > 0 && (
                   <input
-                    className="wb-input"
-                    style={{ padding: '6px 9px', fontSize: 12.5 }}
+                    className="wb-input wb-input-sm"
                     value={referenceQuery}
                     onChange={e => setReferenceQuery(e.target.value)}
                     placeholder="检索场景/语言关键词（可选）…"
                   />
                 )}
-              </>
+              </div>
             ) : (
-              <div className="muted" style={{ fontSize: 12.5 }}>暂无已索引参考书。</div>
+              <div className="muted wb-text-sm">暂无已索引参考书。</div>
             )}
           </section>
 
-          <section className="wb-card" style={{ padding: 14 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>🔍 独立上下文校对</div>
+          <section className="wb-card wb-p-14">
+            <div className="wb-title-sm wb-mb-8">🔍 独立上下文校对</div>
             {!activeDraft?.review ? (
-              <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+              <div className="muted wb-text-sm">
                 每次起草完成后，系统会自动用全新无历史上下文对照设定卡与前文进行硬伤核查。
               </div>
             ) : (
               <div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: activeDraft.review.ok ? 'var(--green)' : '#9b1c1c', marginBottom: 6 }}>
+                <div className={`wb-title-sm wb-mb-4 ${activeDraft.review.ok ? 'wb-ok-text' : 'wb-err-text'}`}>
                   {activeDraft.review.ok ? '✓ 未发现阻断性设定冲突' : `✕ 发现 ${activeDraft.review.blocking.length} 项硬伤冲突`}
                 </div>
-                <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+                <div className="muted wb-text-xs wb-mb-8">
                   正史基准 v{activeDraft.manifest?.baseCanonRevision} · 注入前序 {activeDraft.manifest?.includedChapters?.length ?? 0} 章
                 </div>
                 {activeDraft.review.blocking.map((b, i) => (
-                  <div key={i} className="wb-alert wb-alert-error" style={{ padding: 8, marginBottom: 6, fontSize: 12 }}>
+                  <div key={i} className="wb-alert wb-alert-error wb-mb-8 wb-text-xs">
                     <strong>[{b.rule}]</strong> {b.detail}
-                    {b.quote && <div style={{ marginTop: 3 }}>“{b.quote}”</div>}
+                    {b.quote && <div className="wb-mt-4">“{b.quote}”</div>}
                   </div>
                 ))}
                 {activeDraft.review.advisory.map((a, i) => (
-                  <div key={i} style={{ padding: 8, marginBottom: 6, borderRadius: 6, background: 'var(--soft)', border: '1px solid var(--line)', fontSize: 12 }}>
+                  <div key={i} className="wb-soft-box wb-mb-8">
                     <strong>{a.topic}</strong>：{a.detail}
                   </div>
                 ))}
                 {activeDraft.manifest?.references?.length > 0 && (
-                  <details style={{ marginTop: 8, fontSize: 12 }}>
-                    <summary style={{ cursor: 'pointer', fontWeight: 600 }}>本次借鉴参考片段（{activeDraft.manifest.references.length}）</summary>
-                    <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <details className="wb-mt-8 wb-text-xs">
+                    <summary className="wb-summary-toggle">本次借鉴参考片段（{activeDraft.manifest.references.length}）</summary>
+                    <div className="wb-stack-sm wb-mt-6">
                       {activeDraft.manifest.references.map(ref => (
-                        <div key={ref.id} style={{ padding: 7, borderRadius: 6, background: 'var(--soft)', border: '1px solid var(--line)' }}>
+                        <div key={ref.id} className="wb-soft-box">
                           <strong>{ref.title}</strong>
-                          <div className="muted" style={{ marginTop: 2 }}>{ref.snippet}…</div>
+                          <div className="muted wb-mt-4">{ref.snippet}…</div>
                         </div>
                       ))}
                     </div>
@@ -379,11 +375,11 @@ export default function WorkChapterWritePage({ params }) {
           </section>
 
           {chapterDetail?.versions?.length > 0 && (
-            <section className="wb-card" style={{ padding: 14 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>版本记录（{chapterDetail.versions.length}）</div>
-              <div className="muted" style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
+            <section className="wb-card wb-p-14">
+              <div className="wb-title-sm wb-mb-8">版本记录（{chapterDetail.versions.length}）</div>
+              <div className="muted wb-stack-sm wb-text-xs">
                 {chapterDetail.versions.map(v => (
-                  <div key={v.id} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <div key={v.id} className="wb-row-between">
                     <span><code>{v.id.slice(0, 8)}</code> · {v.status === 'committed' ? '✓ 定稿' : v.status === 'rejected' ? '✕ 拒绝' : '○ 草稿'}</span>
                     <span>{v.charCount} 字</span>
                   </div>

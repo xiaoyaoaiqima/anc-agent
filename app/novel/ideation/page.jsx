@@ -147,11 +147,11 @@ export default function NovelIdeationPage() {
   }
 
   return (
-    <div style={{ maxWidth: 1160, margin: '0 auto' }}>
+    <div className="wb-container">
       <div className="wb-page-head">
         <div>
           <h1>💡 灵感立项</h1>
-          <p className="muted" style={{ marginTop: 6, fontSize: 13.5 }}>
+          <p className="muted wb-mt-6 wb-text-md">
             先通过对话自由发散书名、主角、时代背景与金手指；右侧实时收束为结构化立项卡，采纳后进入「设定与大纲」。
           </p>
         </div>
@@ -164,27 +164,26 @@ export default function NovelIdeationPage() {
       {busy && <div className="wb-alert wb-alert-info">{busy}</div>}
 
       {mode === 'chat' ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(320px, 0.8fr)', gap: 18, alignItems: 'start' }}>
-          <section className="wb-card" style={{ padding: 0, display: 'flex', flexDirection: 'column', minHeight: 560, overflow: 'hidden' }}>
-            <div style={{ padding: '13px 18px', borderBottom: '1px solid var(--line)', fontWeight: 650, fontSize: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="wb-ideation-grid">
+          <section className="wb-card wb-chat-card">
+            <div className="wb-chat-head">
               <span>💬 灵感发散对话</span>
               <span className="chip">立项策划 Skill</span>
             </div>
-            <div style={{ flex: 1, padding: 18, overflowY: 'auto', maxHeight: 460, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="wb-chat-body">
               {!messages.length && (
                 <div>
-                  <p className="muted" style={{ marginBottom: 12, fontSize: 13.5 }}>
+                  <p className="muted wb-mb-12 wb-text-md">
                     灵感枯竭时，点下面任意开场白，或直接说说你想写的感觉：
                   </p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="wb-stack">
                     {CHAT_PROMPTS.map(prompt => (
                       <button
                         key={prompt}
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => sendBrainstorm(prompt)}
-                        className="wb-btn-secondary"
-                        style={{ textAlign: 'left', whiteSpace: 'normal', lineHeight: 1.55, padding: '11px 14px' }}
+                        className="wb-btn-secondary wb-prompt-btn"
                       >
                         “{prompt}”
                       </button>
@@ -193,17 +192,14 @@ export default function NovelIdeationPage() {
                 </div>
               )}
               {messages.map((m, idx) => (
-                <div key={idx} className={`wb-chat-bubble ${m.role}`} style={{ whiteSpace: m.role === 'user' ? 'pre-wrap' : 'normal' }}>
+                <div key={idx} className={`wb-chat-bubble ${m.role} ${m.role === 'user' ? 'wb-prewrap' : 'wb-normal-wrap'}`}>
                   {m.role === 'assistant' ? (m.content ? <MarkdownText text={m.content} /> : <span className="muted">思考中…</span>) : m.content}
                 </div>
               ))}
             </div>
-            <form
-              onSubmit={e => { e.preventDefault(); void sendBrainstorm(); }}
-              style={{ padding: 14, borderTop: '1px solid var(--line)', display: 'flex', gap: 8, background: 'var(--paper)' }}
-            >
+            <form onSubmit={e => { e.preventDefault(); void sendBrainstorm(); }} className="wb-chat-form">
               <input
-                className="wb-input"
+                className="wb-input wb-flex-1"
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 placeholder="继续碰撞：换个更狠的书名 / 主角改成女扮男装 / 金手指代价改重一点…"
@@ -215,17 +211,17 @@ export default function NovelIdeationPage() {
           </section>
 
           <section className="wb-card">
-            <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 12 }}>📋 实时结构化立项卡</div>
+            <div className="wb-title-md wb-mb-12">📋 实时结构化立项卡</div>
             {!pitch ? (
-              <div className="muted" style={{ padding: '44px 16px', textAlign: 'center', fontSize: 13, background: 'var(--soft)', borderRadius: 8, border: '1px dashed var(--line)', lineHeight: 1.8 }}>
+              <div className="muted wb-placeholder-box">
                 在左侧发起对话后，AI 会自动在此实时整理：
-                <div style={{ marginTop: 6, color: 'var(--ink)', fontWeight: 600 }}>书名 · 题材 · 主角人设 · 时代背景 · 金手指 · 第一卷方向</div>
+                <div className="wb-mt-6 wb-title-sm">书名 · 题材 · 主角人设 · 时代背景 · 金手指 · 第一卷方向</div>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+              <div className="wb-stack-md">
                 <div>
                   <label className="wb-label">书名</label>
-                  <input className="wb-input" style={{ fontWeight: 650 }} value={pitch.title} onChange={e => { setPitch({ ...pitch, title: e.target.value }); setPitchBibleMd(''); }} />
+                  <input className="wb-input wb-title-sm" value={pitch.title} onChange={e => { setPitch({ ...pitch, title: e.target.value }); setPitchBibleMd(''); }} />
                 </div>
                 <div>
                   <label className="wb-label">题材</label>
@@ -249,10 +245,9 @@ export default function NovelIdeationPage() {
                 </div>
                 <button
                   type="button"
-                  className="wb-btn-primary"
+                  className="wb-btn-primary wb-w-full wb-mt-6"
                   disabled={Boolean(busy) || !pitch.title.trim()}
                   onClick={adoptPitch}
-                  style={{ marginTop: 6, width: '100%', padding: '11px 16px' }}
                 >
                   ✨ 采纳立项，进入「设定与大纲」 →
                 </button>
@@ -261,12 +256,12 @@ export default function NovelIdeationPage() {
           </section>
         </div>
       ) : (
-        <form onSubmit={createManual} className="wb-card" style={{ maxWidth: 620 }}>
-          <div style={{ marginBottom: 14 }}>
+        <form onSubmit={createManual} className="wb-card wb-container-sm">
+          <div className="wb-mb-14">
             <label className="wb-label">书名</label>
             <input className="wb-input" value={manualTitle} onChange={e => setManualTitle(e.target.value)} placeholder="输入已想好的书名…" />
           </div>
-          <div style={{ marginBottom: 16 }}>
+          <div className="wb-mb-16">
             <label className="wb-label">初始构想（可选）</label>
             <textarea className="wb-textarea" rows={3} value={manualPremise} onChange={e => setManualPremise(e.target.value)} />
           </div>

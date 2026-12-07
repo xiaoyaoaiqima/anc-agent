@@ -976,3 +976,191 @@ dialog::backdrop {
   background: var(--soft);
   color: var(--ink);
 }
+
+/* CSP-safe layout & utility classes for Novel Workbench (zero inline style attrs) */
+.wb-auth-box { max-width: 480px; margin: 80px auto; }
+.wb-top-right { margin-left: auto; }
+.wb-select-auto { width: auto; padding: 5px 10px; font-size: 13px; }
+.wb-stack { display: flex; flex-direction: column; gap: 8px; }
+.wb-stack-sm { display: flex; flex-direction: column; gap: 4px; }
+.wb-stack-xs { display: flex; flex-direction: column; gap: 2px; }
+.wb-stack-md { display: flex; flex-direction: column; gap: 12px; }
+.wb-row { display: flex; align-items: center; gap: 8px; }
+.wb-row-end { display: flex; align-items: flex-end; gap: 10px; }
+.wb-row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wb-row-start-between { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.wb-row-right { display: flex; justify-content: flex-end; gap: 10px; }
+.wb-row-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.wb-flex-1 { flex: 1; min-width: 0; }
+.wb-container { max-width: 1160px; margin: 0 auto; }
+.wb-container-md { max-width: 1040px; margin: 0 auto; }
+.wb-container-lg { max-width: 1360px; margin: 0 auto; }
+.wb-container-sm { max-width: 620px; }
+.wb-mb-4 { margin-bottom: 4px; }
+.wb-mb-8 { margin-bottom: 8px; }
+.wb-mb-12 { margin-bottom: 12px; }
+.wb-mb-14 { margin-bottom: 14px; }
+.wb-mb-16 { margin-bottom: 16px; }
+.wb-mb-20 { margin-bottom: 20px; }
+.wb-mt-4 { margin-top: 4px; }
+.wb-mt-6 { margin-top: 6px; }
+.wb-mt-8 { margin-top: 8px; }
+.wb-mt-12 { margin-top: 12px; }
+.wb-mt-14 { margin-top: 14px; }
+.wb-mt-20 { margin-top: 20px; }
+.wb-p-12 { padding: 12px; }
+.wb-p-14 { padding: 14px; }
+.wb-w-full { width: 100%; }
+.wb-inline-block { display: inline-block; }
+.wb-hidden-check { display: none; }
+.wb-dim { opacity: 0.65; }
+.wb-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-text-xs { font-size: 11.5px; }
+.wb-text-sm { font-size: 12.5px; }
+.wb-text-md { font-size: 13.5px; }
+.wb-text-lg { font-size: 14.5px; line-height: 1.85; }
+.wb-title-sm { font-size: 13px; font-weight: 700; }
+.wb-title-md { font-size: 16px; font-weight: 700; }
+.wb-title-lg { font-size: 18px; font-weight: 700; }
+.wb-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.wb-warn-text { color: #8a5300; }
+.wb-ok-text { color: var(--green); }
+.wb-err-text { color: #9b1c1c; }
+.wb-prewrap { white-space: pre-wrap; }
+.wb-normal-wrap { white-space: normal; }
+.wb-shrink-0 { flex-shrink: 0; }
+.wb-nav-section { margin-bottom: 18px; }
+.wb-work-header { padding: 2px 8px 4px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.wb-work-title { font-weight: 650; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-empty-note { padding: 4px 8px; font-size: 12.5px; }
+
+/* Ideation 2-col layout */
+.wb-ideation-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+  gap: 18px;
+  align-items: start;
+}
+.wb-chat-card {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 560px;
+  overflow: hidden;
+}
+.wb-chat-head {
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 650;
+  font-size: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.wb-chat-body {
+  flex: 1;
+  padding: 18px;
+  overflow-y: auto;
+  max-height: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wb-chat-form {
+  padding: 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 8px;
+  background: var(--paper);
+}
+.wb-prompt-btn {
+  text-align: left;
+  white-space: normal;
+  line-height: 1.55;
+  padding: 11px 14px;
+}
+.wb-placeholder-box {
+  padding: 44px 16px;
+  text-align: center;
+  font-size: 13px;
+  background: var(--soft);
+  border-radius: 8px;
+  border: 1px dashed var(--line);
+  line-height: 1.8;
+}
+
+/* Research 3-col layout */
+.wb-research-grid {
+  display: grid;
+  grid-template-columns: 250px 240px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.wb-scroll-panel { max-height: 72vh; overflow-y: auto; }
+.wb-reader-panel { min-height: 440px; }
+.wb-nav-card {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  border: 1px solid var(--line);
+}
+.wb-nav-compact { padding: 7px 9px; font-size: 12.5px; font-weight: 500; }
+
+/* Bible chapter plan item */
+.wb-plan-item {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #f6f8f2;
+}
+.wb-btn-xs { padding: 4px 10px; font-size: 12px; }
+.wb-input-sm { padding: 6px 9px; font-size: 12.5px; }
+
+/* Write 3-col layout */
+.wb-write-grid {
+  display: grid;
+  grid-template-columns: 195px minmax(0, 1fr) 310px;
+  gap: 16px;
+  align-items: start;
+}
+.wb-stream-box {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+  font-size: 14.5px;
+  line-height: 1.85;
+}
+.wb-soft-box {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.wb-summary-toggle { cursor: pointer; font-weight: 600; }
+
+/* Markdown elements inside chat bubbles */
+.wb-md-code { padding: 1px 5px; border-radius: 4px; background: rgba(36, 75, 58, 0.08); font-size: 0.92em; }
+.wb-md-hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+.wb-md-h { font-weight: 700; font-size: 15px; margin: 10px 0 4px; }
+.wb-md-h:first-child { margin-top: 0; }
+.wb-md-ul { margin: 4px 0 6px; padding-left: 18px; }
+.wb-md-ol { margin: 4px 0 6px; padding-left: 20px; }
+.wb-md-li { margin: 2px 0; }
+.wb-md-p { margin: 6px 0 0; }
+.wb-md-p:first-child { margin-top: 0; }
+
+@media (max-width: 960px) {
+  .wb-ideation-grid,
+  .wb-research-grid,
+  .wb-write-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .wb-body { grid-template-columns: minmax(0, 1fr); }
+  .wb-content { padding: 16px; }
+}

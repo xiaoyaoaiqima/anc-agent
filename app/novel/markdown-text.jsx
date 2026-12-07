@@ -12,7 +12,7 @@ function renderInline(text) {
     if (token.startsWith('**')) {
       parts.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
     } else if (token.startsWith('`')) {
-      parts.push(<code key={key++} style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(36,75,58,0.08)', fontSize: '0.92em' }}>{token.slice(1, -1)}</code>);
+      parts.push(<code key={key++} className="wb-md-code">{token.slice(1, -1)}</code>);
     } else {
       parts.push(<em key={key++}>{token.slice(1, -1)}</em>);
     }
@@ -33,16 +33,14 @@ export function MarkdownText({ text }) {
       continue;
     }
     if (/^-{3,}$|^\*{3,}$/.test(line.trim())) {
-      blocks.push(<hr key={blocks.length} style={{ border: 0, borderTop: '1px solid var(--line)', margin: '8px 0' }} />);
+      blocks.push(<hr key={blocks.length} className="wb-md-hr" />);
       i++;
       continue;
     }
     const heading = /^(#{1,4})\s+(.+)$/.exec(line);
     if (heading) {
-      const level = heading[1].length;
-      const sizes = { 1: 16, 2: 15, 3: 14.5, 4: 14 };
       blocks.push(
-        <div key={blocks.length} style={{ fontWeight: 700, fontSize: sizes[level], margin: blocks.length ? '10px 0 4px' : '0 0 4px' }}>
+        <div key={blocks.length} className="wb-md-h">
           {renderInline(heading[2])}
         </div>,
       );
@@ -56,8 +54,8 @@ export function MarkdownText({ text }) {
         i++;
       }
       blocks.push(
-        <ul key={blocks.length} style={{ margin: '4px 0 6px', paddingLeft: 18 }}>
-          {items.map((item, idx) => <li key={idx} style={{ margin: '2px 0' }}>{renderInline(item)}</li>)}
+        <ul key={blocks.length} className="wb-md-ul">
+          {items.map((item, idx) => <li key={idx} className="wb-md-li">{renderInline(item)}</li>)}
         </ul>,
       );
       continue;
@@ -69,8 +67,8 @@ export function MarkdownText({ text }) {
         i++;
       }
       blocks.push(
-        <ol key={blocks.length} style={{ margin: '4px 0 6px', paddingLeft: 20 }}>
-          {items.map((item, idx) => <li key={idx} style={{ margin: '2px 0' }}>{renderInline(item)}</li>)}
+        <ol key={blocks.length} className="wb-md-ol">
+          {items.map((item, idx) => <li key={idx} className="wb-md-li">{renderInline(item)}</li>)}
         </ol>,
       );
       continue;
@@ -88,7 +86,7 @@ export function MarkdownText({ text }) {
       i++;
     }
     blocks.push(
-      <p key={blocks.length} style={{ margin: blocks.length ? '6px 0 0' : 0 }}>
+      <p key={blocks.length} className="wb-md-p">
         {para.map((pLine, idx) => (
           <span key={idx}>
             {idx > 0 && <br />}
