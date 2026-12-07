@@ -1,9 +1,8 @@
-import { createRequire } from 'node:module';
+import { findPackageJSON } from 'node:module';
 import { dirname, join, sep } from 'node:path';
 import { AppError } from './store.js';
 
-const require = createRequire(import.meta.url);
-const assetDirectory = dirname(require.resolve('pdfjs-dist/package.json'));
+const assetDirectory = dirname(findPackageJSON('pdfjs-dist', import.meta.url));
 
 export async function parsePdf(bytes) {
   if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new AppError(400, 'PDF 需小于 2 MB。');

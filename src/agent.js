@@ -1,22 +1,33 @@
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAssistantMessageEventStream, InMemoryCredentialStore } from '@earendil-works/pi-ai';
-import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
+import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
+import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { creators, sentiment } from './seed.js';
+import { createModelCatalog, registerOllama, createModelRuntime } from './models.js';
+import { AppError } from './store.js';
 
 const runtimeDir = join(tmpdir(), 'anc-agent-runtime');
-const provider = process.env.DEEPSEEK_API_KEY ? 'deepseek'
-  : process.env.ANC_MODEL && process.env.OPENAI_API_KEY ? 'openai' : 'anc-fixture';
-const live = provider !== 'anc-fixture';
-const modelId = provider === 'deepseek' ? process.env.ANC_MODEL || 'deepseek-flash'
-  : live ? process.env.ANC_MODEL : 'scripted';
-export const modelInfo = { mode: live ? 'live' : 'scripted', provider, id: modelId };
-let runtimePromise;
+export const modelInfo = createModelCatalog().projects.brand.defaultModel;
+const runtimes = new Map();
 
 const textOf = message => typeof message?.content === 'string'
   ? message.content
   : message?.content?.filter(entry => entry.type === 'text').map(entry => entry.text).join('') ?? '';
+
+const citationPattern = /(\s?)\[([abu]-[0-9a-z-]+)\]/gi;
+
+// A citation that names no retrieved evidence proves nothing, so it is dropped from the answer.
+export function checkCitations(answer, evidence) {
+  const dropped = new Set();
+  const known = new Map([...evidence.keys()].map(id => [id.toLowerCase(), id]));
+  const text = answer.replace(citationPattern, (citation, space, id) => {
+    const hit = known.get(id.toLowerCase());
+    if (!hit) dropped.add(citation.trim());
+    return hit ? `${space}[${hit}]` : '';
+  });
+  return { answer: text, dropped: [...dropped] };
+}
 
 function scriptedStream(model, context) {
   const stream = createAssistantMessageEventStream();
@@ -73,9 +84,10 @@ function scriptedStream(model, context) {
   return stream;
 }
 
-async function makeRuntime() {
-  const runtime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
-  if (!live) {
+async function makeRuntime(selection, key) {
+  const runtime = await createModelRuntime(selection.provider, key);
+  if (selection.provider === 'anc-ollama') registerOllama(runtime, [selection.id]);
+  if (selection.mode === 'scripted') {
     runtime.registerProvider('anc-fixture', {
       baseUrl: 'https://example.invalid',
       apiKey: 'local-fixture',
@@ -88,10 +100,16 @@ async function makeRuntime() {
   return runtime;
 }
 
-export async function runAgent({ skill, message, history, product, searchBrand }) {
-  const runtime = await (runtimePromise ||= makeRuntime());
-  const configured = runtime.getModel(provider, modelId);
-  if (!configured) throw new Error('配置的模型不可用。');
+export async function runAgent({ skill, message, history, product, searchBrand, modelSelection = modelInfo, providerKey, onEvent }) {
+  if (!providerKey && !runtimes.has(modelSelection.key)) {
+    runtimes.set(modelSelection.key, makeRuntime(modelSelection).catch(error => {
+      runtimes.delete(modelSelection.key);
+      throw error;
+    }));
+  }
+  const runtime = providerKey ? await makeRuntime(modelSelection, providerKey) : await runtimes.get(modelSelection.key);
+  const configured = runtime.getModel(modelSelection.provider, modelSelection.id);
+  if (!configured) throw new AppError(409, 'Pi SDK 未找到配置的模型。');
   const model = { ...configured, maxTokens: Math.min(configured.maxTokens, 1200) };
   const trace = [];
   const evidence = new Map();
@@ -147,13 +165,32 @@ export async function runAgent({ skill, message, history, product, searchBrand }
   const { session } = await createAgentSession({ cwd: runtimeDir, agentDir: runtimeDir, modelRuntime: runtime, model,
     settingsManager: SettingsManager.inMemory(), sessionManager: manager, resourceLoader: loader,
     tools: customTools.map(item => item.name), customTools, thinkingLevel: 'off' });
+  // Bridge the session's live events (tool calls, streamed text) to the caller, if it wants them.
+  let unsubscribe;
+  if (onEvent) {
+    let streamed = '';
+    unsubscribe = session.subscribe(event => {
+      if (event.type === 'tool_execution_start') onEvent({ type: 'tool', name: event.toolName, args: event.args });
+      else if (event.type === 'tool_execution_end') onEvent({ type: 'tool_done', name: event.toolName, ms: event.durationMs });
+      else if (event.type === 'message_update') {
+        const text = textOf(event.message);
+        if (text.length > streamed.length) {
+          onEvent({ type: 'delta', text: text.slice(streamed.length) });
+          streamed = text;
+        }
+      }
+    });
+  }
   const timeout = setTimeout(() => void session.abort(), 18000);
   try {
     await session.prompt(`当前任务类型：${type}\n当前产品：${product}\n当前用户消息：${message}`);
     const answer = session.getLastAssistantText();
-    if (!answer) throw new Error('模型没有生成可展示的回复。');
-    return { answer, evidence: [...evidence.values()], trace, draft, suggested };
+    if (!answer) throw new AppError(502, '所选模型未返回回答。请检查模型配置或稍后重试。');
+    const checked = checkCitations(answer, evidence);
+    if (checked.dropped.length) trace.push({ name: 'citations', label: '核对引用', result: { dropped: checked.dropped } });
+    return { answer: checked.answer, evidence: [...evidence.values()], trace, draft, suggested };
   } finally {
+    unsubscribe?.();
     clearTimeout(timeout);
     session.dispose();
   }
