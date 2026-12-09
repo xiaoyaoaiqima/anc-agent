@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { createApp } from '../src/app.js';
-import { createStore } from '../src/store.js';
-import { checkCitations } from '../src/agent.js';
-import { AppError } from '../src/store.js';
+import { createStore, AppError } from '../src/store.js';
 import { createLimiter, createVault, hashPassword, trustProxy } from '../src/security.js';
 
 const password = 'fixture-pass';
@@ -141,25 +139,27 @@ test('limiter, proxy trust and credential vault hold at their edges', () => {
 test('an account with its own API key is not charged to the demo quota', async t => {
   const invoked = [];
   const deepseek = { ...model('deepseek-flash', true), provider: 'deepseek' };
+  const novel = { modelId: 'deepseek-flash', chapters: 1, async run({ providerKey }) {
+    invoked.push(providerKey);
+    return { answer: 'ok', trace: [], evidence: [] };
+  } };
   const { client } = await startApp(t, {
-    models: { projects: { brand: { models: [scripted, deepseek], defaultModel: scripted } } },
+    models: { projects: {
+      brand: { models: [scripted, deepseek], defaultModel: scripted },
+      novel: { models: [scripted, deepseek], defaultModel: scripted },
+    } },
     auth: auth(),
+    novel,
     validateCredential: async (provider, model) => ({ model, checkedAt: Date.now() }),
-    agent: async ({ providerKey }) => {
-      invoked.push(providerKey);
-      return { answer: 'ok', trace: [], evidence: [] };
-    },
   });
   const alice = client();
   await register(alice);
-  await alice('/projects/brand/model', 'PATCH', { model: 'deepseek-flash' });
-  // On the server's key, a workspace gets twelve live runs per ten minutes.
-  for (let run = 0; run < 12; run++) assert.equal((await alice('/chat', 'POST', { message: 'run' })).status, 200);
-  assert.equal((await alice('/chat', 'POST', { message: 'run' })).status, 429);
+  await alice('/projects/novel/model', 'PATCH', { model: 'deepseek-flash' });
+  for (let run = 0; run < 12; run++) assert.equal((await alice('/novel/chat', 'POST', { message: 'run' })).status, 200);
+  assert.equal((await alice('/novel/chat', 'POST', { message: 'run' })).status, 429);
   assert.ok(invoked.every(key => key === undefined));
-  // Once the account saves its own key, that provider's limits are the only ones.
   assert.equal((await alice('/models/credentials/deepseek', 'PUT', { apiKey: 'fixture-own-key' })).status, 200);
-  for (let run = 0; run < 5; run++) assert.equal((await alice('/chat', 'POST', { message: 'own key' })).status, 200);
+  for (let run = 0; run < 5; run++) assert.equal((await alice('/novel/chat', 'POST', { message: 'own key' })).status, 200);
   assert.deepEqual(invoked.slice(12), Array(5).fill('fixture-own-key'));
 });
 
@@ -219,109 +219,26 @@ test('key validation is limited per account', async t => {
 });
 
 test('server failures are logged with their route and without keys', async t => {
+  const novel = { modelId: 'scripted', chapters: 1, async run({ message }) {
+    throw message === 'timeout' ? new AppError(504, '所选模型响应超时，请重试。')
+      : new Error('provider rejected Bearer sk-fixture12345678');
+  } };
   const { client } = await startApp(t, {
-    models: { projects: { brand: { models: [scripted], defaultModel: scripted } } },
-    agent: async ({ message }) => {
-      throw message === 'timeout' ? new AppError(504, '所选模型响应超时，请重试。')
-        : new Error('provider rejected Bearer sk-fixture12345678');
-    },
+    models: { projects: {
+      brand: { models: [scripted], defaultModel: scripted },
+      novel: { models: [scripted], defaultModel: scripted },
+    } },
+    novel,
   });
   const guest = client();
   const logged = [];
   const original = console.error;
   console.error = line => logged.push(line);
   try {
-    assert.deepEqual(await guest('/chat', 'POST', { message: 'provider down' }), { status: 500, body: { error: '处理失败，请稍后再试。' } });
-    assert.deepEqual(await guest('/chat', 'POST', { message: 'timeout' }), { status: 504, body: { error: '所选模型响应超时，请重试。' } });
+    assert.deepEqual(await guest('/novel/chat', 'POST', { message: 'provider down' }), { status: 500, body: { error: '处理失败，请稍后再试。' } });
+    assert.deepEqual(await guest('/novel/chat', 'POST', { message: 'timeout' }), { status: 504, body: { error: '所选模型响应超时，请重试。' } });
   } finally { console.error = original; }
-  assert.match(logged[0], /^POST \/api\/chat 500 Error: provider rejected \[redacted\]$/m);
+  assert.match(logged[0], /^POST \/api\/novel\/chat 500 Error: provider rejected \[redacted\]$/m);
   assert.ok(!logged[0].includes('sk-fixture12345678'));
-  assert.match(logged[1], /^POST \/api\/chat 504 AppError: 所选模型响应超时，请重试。$/m);
-});
-
-test('citations that name no retrieved evidence are dropped from an answer', () => {
-  const evidence = new Map([['A-01', { id: 'A-01' }], ['U-1a2b3c4d-v3-2', { id: 'U-1a2b3c4d-v3-2' }]]);
-  const checked = checkCitations('独立小袋 [A-01] 适合携带 [A-99]，见 [a-01] 与 [U-1a2b3c4d-v3-2]。', evidence);
-  assert.equal(checked.answer, '独立小袋 [A-01] 适合携带，见 [A-01] 与 [U-1a2b3c4d-v3-2]。');
-  assert.deepEqual(checked.dropped, ['[A-99]']);
-  // Novel citations and bare evidence numbers are not brand citations and stay untouched.
-  assert.equal(checkCitations('原文 [N12] 提到 A-01。', evidence).answer, '原文 [N12] 提到 A-01。');
-});
-
-test('scripted answers keep their citations, and evidence carries its document key', async t => {
-  const hit = { id: 'A-01', key: 'daily-spec', product: 'daily', title: '产品规格 · 现行版', tags: [], text: '独立小袋包装',
-    version: 2, page: 1, source: '产品规格 PDF · 第 1 页', channels: ['向量召回'] };
-  const { client } = await startApp(t, { models: { projects: { brand: { models: [scripted], defaultModel: scripted } } },
-    rag: { ...rag, search: async () => [hit] } });
-  const turn = await client()('/chat', 'POST', { message: '请给常备款找通勤达人' });
-  assert.equal(turn.status, 200);
-  assert.deepEqual(turn.body.trace.map(item => item.name), ['brand_search', 'find_creators']);
-  assert.match(turn.body.answer, /\[A-01\] 产品规格 · 现行版/);
-  assert.equal(turn.body.evidence[0].key, 'daily-spec');
-});
-
-test('members request publication and the admin decides on the version that was reviewed', async t => {
-  const { store, client } = await startApp(t, { auth: { vault: createVault(Buffer.alloc(32, 42)) },
-    agent: async ({ skill }) => ({ answer: skill.instructions, trace: [], evidence: [] }) });
-  store.createUser('admin', await hashPassword(password), undefined, 'admin');
-  const must = who => async (path, expected, method = 'GET', body) => {
-    const result = await who(path, method, body);
-    assert.equal(result.status, expected, JSON.stringify(result.body));
-    return result.body;
-  };
-  const admin = must(client());
-  const owner = must(client());
-  const reader = must(client());
-  await admin('/auth/login', 200, 'POST', { username: 'admin', password });
-  await owner('/auth/register', 200, 'POST', { username: 'owner', password });
-  await reader('/auth/register', 200, 'POST', { username: 'reader', password });
-  const requestPath = id => '/skills/' + id + '/publication-requests';
-  const decidePath = id => '/admin/publication-requests/' + id + '/decide';
-
-  // Workspace built-ins already belong to every account, so only a private Skill can be requested.
-  await owner(requestPath('creator-match'), 403, 'POST');
-  const skill = await owner('/skills/creator-match/fork', 201, 'POST');
-  await owner('/skills/' + skill.id, 200, 'PATCH', { baseVersion: 1, instructions: 'first draft' });
-  const request = await owner(requestPath(skill.id), 201, 'POST');
-  assert.equal(request.version, 2);
-  await owner(requestPath(skill.id), 409, 'POST');
-  assert.deepEqual((await owner('/state', 200)).publicationRequests,
-    [{ skillId: skill.id, version: 2, status: 'pending', reason: null }]);
-  // A pending request shares nothing yet, and only the admin sees the queue.
-  assert.deepEqual((await reader('/state', 200)).publishedSkills, []);
-  await owner(decidePath(request.id), 403, 'POST', { approve: true });
-  const [queued] = (await admin('/admin', 200)).publicationRequests;
-  assert.equal(queued.id, request.id);
-  assert.equal(queued.username, 'owner');
-  assert.equal(queued.instructions, 'first draft');
-  assert.ok(!('body' in queued));
-  await admin(decidePath(request.id), 400, 'POST', { approve: 'yes' });
-  await admin(decidePath('missing'), 404, 'POST', { approve: true });
-
-  // The owner keeps editing while waiting, so this one is sent back with a reason.
-  await owner('/skills/' + skill.id, 200, 'PATCH', { baseVersion: 2, instructions: 'second draft' });
-  await admin(decidePath(request.id), 200, 'POST', { approve: false, reason: '  补充排序依据  ' });
-  assert.deepEqual((await admin('/admin', 200)).publicationRequests, []);
-  assert.deepEqual((await owner('/state', 200)).publicationRequests,
-    [{ skillId: skill.id, version: 2, status: 'rejected', reason: '补充排序依据' }]);
-  await admin(decidePath(request.id), 409, 'POST', { approve: true });
-  const again = await owner(requestPath(skill.id), 201, 'POST');
-  assert.equal(again.version, 3);
-  await admin(decidePath(again.id), 200, 'POST', { approve: true });
-  const [shared] = (await reader('/state', 200)).publishedSkills;
-  assert.equal(shared.project, 'brand');
-  assert.equal(shared.name, skill.name);
-  assert.equal(shared.version, '3');
-  // Approval publishes the reviewed text, even once the owner has saved a newer one.
-  await owner('/skills/' + skill.id, 200, 'PATCH', { baseVersion: 3, instructions: 'third draft' });
-  const used = await reader('/chat', 200, 'POST', { message: 'use the shared skill', skillId: shared.id });
-  assert.equal(used.answer, 'second draft');
-
-  // A Skill the admin disabled can be sent back, but not published.
-  await owner(requestPath(skill.id), 201, 'POST');
-  const { workspace } = store.userByName('owner');
-  await admin('/admin/skills', 200, 'PATCH', { project: 'brand', workspace, id: skill.id, disabled: true });
-  const latest = (await admin('/admin', 200)).publicationRequests[0];
-  await admin(decidePath(latest.id), 409, 'POST', { approve: true });
-  await admin(decidePath(latest.id), 200, 'POST', { approve: false });
+  assert.match(logged[1], /^POST \/api\/novel\/chat 504 AppError: 所选模型响应超时，请重试。$/m);
 });

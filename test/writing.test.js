@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createBlobStore, blobKey } from '../src/blob-store.js';
 import { createWritingStore } from '../src/writing/store.js';
 import { buildChapterContext } from '../src/writing/context-builder.js';
@@ -370,25 +372,157 @@ test('brainstorm chat produces structured pitch card and feeds into workbench', 
   assert.match(data.bibleMd, /世界与环境/);
   assert.match(data.bibleMd, /金手指与核心卖点/);
 
-  const parsed = parseBrainstormResponse('可以试试这个方向！\n<pitch>{"title":"青铜纪","genre":"仙侠","protagonist":"陈墨","setting":"末法","goldenFinger":"铜镜","coreConflict":"破局","hardRules":["不复活"]}</pitch>');
-  assert.equal(parsed.reply, '可以试试这个方向！');
+  const parsed = parseBrainstormResponse('可以试试《青铜纪》《借命三息》《青石暗账》这三个方向！\n<pitch>{"title":"青铜纪","genre":"仙侠","protagonist":"陈墨","setting":"末法","goldenFinger":"铜镜","coreConflict":"破局","hardRules":["不复活"]}</pitch>');
+  assert.equal(parsed.reply, '可以试试《青铜纪》《借命三息》《青石暗账》这三个方向！');
   assert.equal(parsed.pitch.title, '青铜纪');
   assert.deepEqual(parsed.pitch.hardRules, ['不复活']);
+  assert.deepEqual(parsed.prompt.options.map(c => c.label), ['《青铜纪》', '《借命三息》', '《青石暗账》']);
 
-  // Also verify SSE streaming mode emits delta and done events
-  const sseRes = await fetch(home + '/api/writing/brainstorm', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'scripted',
-      stream: true,
-      messages: [{ role: 'user', content: '帮我想一个修仙书名' }],
-    }),
+  // Independent <choices> block works even when <pitch> is absent (generic wait-for-choice mode)
+  const genericChoice = parseBrainstormResponse('金手指的代价你更偏爱哪种？\n<choices>{"question":"选择金手指代价","options":[{"label":"折损寿元","hint":"压迫感强","value":"我选折损寿元"},{"label":"抹除记忆","hint":"悬疑感强","value":"我选抹除记忆"}]}</choices>');
+  assert.equal(genericChoice.pitch, null);
+  assert.equal(genericChoice.prompt.question, '选择金手指代价');
+  assert.deepEqual(genericChoice.prompt.options.map(o => o.label), ['折损寿元', '抹除记忆']);
+
+  // Also verify SSE streaming mode emits delta and done events and persists to ideation session
+  let cookie;
+  const req = async (path, method = 'GET', data) => {
+    const response = await fetch(home + '/api' + path, {
+      method,
+      headers: {
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: method === 'GET' ? undefined : JSON.stringify(data ?? {}),
+    });
+    const created = response.headers.get('set-cookie');
+    if (created) cookie = created.split(';')[0];
+    return response;
+  };
+  const session = await (await req('/writing/ideation/sessions', 'POST', { title: '新灵感对话' })).json();
+  const sseRes = await req('/writing/brainstorm', 'POST', {
+    sessionId: session.id,
+    model: 'scripted',
+    stream: true,
+    messages: [{ role: 'user', content: '帮我想一个修仙书名，书名定为《青铜问道》' }],
   });
   assert.equal(sseRes.status, 200);
   const sseText = await sseRes.text();
   assert.match(sseText, /event: delta/);
   assert.match(sseText, /event: done/);
+
+  // Verify session persisted messages, prompt, pitch and auto-updated title
+  const reloaded = await (await req(`/writing/ideation/sessions/${session.id}`)).json();
+  assert.equal(reloaded.messages.length, 2);
+  assert.equal(reloaded.pitch.title, '青铜问道');
+  assert.equal(reloaded.title, '《青铜问道》');
+  assert.ok(reloaded.prompt?.options?.length >= 3);
+
+  // Verify outsider workspace cannot access this ideation session
+  const outsiderRes = await fetch(home + `/api/writing/ideation/sessions/${session.id}`);
+  assert.equal(outsiderRes.status, 404);
+
+  // Verify delete removes the session
+  assert.equal((await req(`/writing/ideation/sessions/${session.id}`, 'DELETE')).status, 200);
+  assert.equal((await (await req('/writing/ideation/sessions')).json()).length, 0);
+});
+
+test('brainstorm keeps the model running after reading the request and aborts when the client disconnects', { timeout: 5000 }, async t => {
+  const store = createStore();
+  const writingStore = createWritingStore();
+  const reply = '这是来自模拟本地模型的完整回复。';
+  const localModels = ['test-local'];
+  const modelSignals = [];
+  const writingPipeline = createWritingPipeline({
+    callModel: async ({ modelSelection, signal, onDelta, prompt }) => {
+      assert.equal(modelSelection.provider, 'anc-ollama');
+      modelSignals.push(signal);
+      await delay(prompt === '断开连接' ? 10_000 : 30, undefined, { signal });
+      onDelta?.(reply);
+      return reply;
+    },
+  });
+  const server = createApp({ store, rag: ragStub, writingStore, writingPipeline, localModels }).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    store.close();
+    writingStore.close();
+  });
+  const url = `http://127.0.0.1:${server.address().port}/api/writing/brainstorm`;
+  const send = (stream, content, signal) => fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'ollama:test-local', stream, messages: [{ role: 'user', content }] }),
+    signal,
+  });
+
+  const normal = await send(false, '测试完整回复');
+  assert.equal(normal.status, 200);
+  assert.equal((await normal.json()).reply, reply);
+  const streamed = await send(true, '测试流式回复');
+  const frames = await streamed.text();
+  assert.match(frames, /event: delta/);
+  assert.match(frames, /event: done/);
+  assert.ok(modelSignals.every(signal => !signal.aborted));
+
+  const client = new AbortController();
+  const disconnected = await send(true, '断开连接', client.signal);
+  assert.equal(disconnected.status, 200);
+  const signal = modelSignals.at(-1);
+  assert.ok(!signal.aborted);
+  const aborted = new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+  client.abort();
+  await aborted;
+  assert.ok(signal.aborted);
+});
+
+test('brainstorm sends previous assistant replies through the Pi model adapter', async t => {
+  const payloads = [];
+  const model = 'fixture-local';
+  const reply = '下一条模型回复。';
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    payloads.push(JSON.parse(body));
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const choice of [
+      { index: 0, delta: { role: 'assistant', content: reply }, finish_reason: null },
+      { index: 0, delta: {}, finish_reason: 'stop' },
+    ]) {
+      res.write('data: ' + JSON.stringify({ id: 'fixture', model, choices: [choice] }) + '\n\n');
+    }
+    res.end('data: [DONE]\n\n');
+  }).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const previousBase = process.env.ANC_OLLAMA_BASE;
+  process.env.ANC_OLLAMA_BASE = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    if (previousBase === undefined) delete process.env.ANC_OLLAMA_BASE;
+    else process.env.ANC_OLLAMA_BASE = previousBase;
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  const pipeline = createWritingPipeline({ localModels: [model] });
+  const chat = {
+    modelSelection: { key: 'ollama:' + model, id: model, provider: 'anc-ollama', mode: 'live' },
+    onEvent: () => {},
+  };
+  const first = { role: 'user', content: '帮我想一个修仙故事。' };
+  const initial = await pipeline.brainstormPitch({ ...chat, messages: [first] });
+  assert.equal(initial.reply, reply);
+  const followUp = { role: 'user', content: '把主角改成药师。' };
+  const result = await pipeline.brainstormPitch({
+    ...chat,
+    messages: [first, { role: 'assistant', content: initial.reply }, followUp],
+  });
+  assert.equal(result.reply, reply);
+  assert.equal(payloads.length, 2);
+  const history = payloads[1].messages.filter(message => message.role !== 'system');
+  assert.deepEqual(history.map(({ role, content }) => ({ role, content })), [
+    first, { role: 'assistant', content: reply }, followUp,
+  ]);
 });
 
 test('reference library injects style/scene excerpts into draft only without polluting canon review', async t => {

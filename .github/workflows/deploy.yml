@@ -1,0 +1,99 @@
+name: Test, Build & Deploy to Aliyun ECS (Beijing)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  ACR_REGISTRY: crpi-6oktsrxg2ukg34g2.cn-beijing.personal.cr.aliyuncs.com
+  ACR_VPC_REGISTRY: crpi-6oktsrxg2ukg34g2-vpc.cn-beijing.personal.cr.aliyuncs.com
+  IMAGE_NAME: sam1209/anc-agent
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run test suite
+        run: npm test
+
+  build-and-deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to Aliyun ACR (Beijing Public)
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Build and push linux/amd64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.ACR_REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+            ${{ env.ACR_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+      - name: Deploy to Aliyun ECS (via VPC ACR) with healthcheck & auto-rollback
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.ECS_HOST }}
+          username: ${{ secrets.ECS_USER }}
+          key: ${{ secrets.ECS_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd /opt/novel-studio
+            NEW_IMAGE="${{ env.ACR_VPC_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+            PREV_IMAGE="$(grep '^APP_IMAGE=' .env.prod | cut -d= -f2- || true)"
+
+            docker login --username="${{ secrets.ACR_USERNAME }}" --password="${{ secrets.ACR_PASSWORD }}" ${{ env.ACR_VPC_REGISTRY }}
+            docker pull "$NEW_IMAGE"
+
+            # Record new immutable SHA image in .env.prod
+            if grep -q '^APP_IMAGE=' .env.prod; then
+              sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$NEW_IMAGE|" .env.prod
+            else
+              echo "APP_IMAGE=$NEW_IMAGE" >> .env.prod
+            fi
+
+            docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans
+
+            # Verify /api/health (up to 45s)
+            OK=0
+            for i in $(seq 1 15); do
+              if curl -fsS http://127.0.0.1/api/health; then
+                OK=1
+                break
+              fi
+              sleep 3
+            done
+
+            if [ "$OK" -ne 1 ]; then
+              echo "Healthcheck failed! Rolling back to: $PREV_IMAGE"
+              if [ -n "$PREV_IMAGE" ]; then
+                sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$PREV_IMAGE|" .env.prod
+                docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans
+              fi
+              exit 1
+            fi
+
+            docker image prune -f

@@ -5,9 +5,18 @@ import { buildChapterContext } from './context-builder.js';
 
 const BRAINSTORM_SYSTEM = `你是「小说立项灵感策划 Skill」。你的任务是通过自然、有想象力的多轮对话，帮作者聊出抓人的书名、主角名、时代背景、金手指（含明确代价）与第一卷方向，解决作者灵感枯竭的问题。
 
-每次回复请严格按以下两段格式输出（先自然对话，再用 <pitch> 标签包裹当前收敛出的最新结构化立项 JSON）：
-1. 自然对话部分：像资深网文策划一样和作者碰撞——主动给 2-3 个有记忆点的书名/人设/金手指点子，或者顺着作者的反馈调整细节，并在结尾顺手抛 1 个启发式追问（例如“书名你更偏爱哪一个，或者想把金手指代价改狠一点？”）。
-2. 在回复最末尾必须附带一个 <pitch>{...}</pitch> JSON 块，字段固定如下（随着对话不断更新完善）：
+每次回复请按以下三段格式输出（先自然对话，末尾依次附带 <choices> 和 <pitch> 两个结构化标签）：
+1. 自然对话部分：像资深网文策划一样和作者碰撞——主动给 2-3 个有记忆点的方案，或顺着作者反馈细化细节。
+2. 当需要作者做选择或拍板时（如选书名、选主角性格、选金手指代价、选第一卷走向），附带 <choices> JSON 块，让前端渲染为可一键点选的选项卡片：
+<choices>
+{
+  "question": "当前请作者拍板的问题（20字内）",
+  "options": [
+    { "label": "选项标题（简短清晰）", "hint": "一句话卖点或差异（15字内）", "value": "点选后替作者发出的明确意图" }
+  ]
+}
+</choices>
+3. 末尾附带 <pitch> JSON 块，同步更新右侧结构化立项卡：
 <pitch>
 {
   "title": "当前最推荐的书名",
@@ -93,34 +102,109 @@ export function parseReviewJson(raw) {
   };
 }
 
-export function parseBrainstormResponse(raw) {
-  const cleaned = String(raw ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-  const match = /<pitch>([\s\S]*?)<\/pitch>/i.exec(cleaned);
-  let pitch = null;
-  let reply = cleaned;
-  if (match) {
-    reply = cleaned.replace(match[0], '').trim();
-    const body = match[1].trim();
-    const start = body.indexOf('{');
-    const end = body.lastIndexOf('}');
-    if (start !== -1 && end > start) {
-      try {
-        const parsed = JSON.parse(body.slice(start, end + 1));
-        if (parsed && typeof parsed === 'object') {
-          pitch = {
-            title: String(parsed.title || '').trim(),
-            genre: String(parsed.genre || '').trim(),
-            protagonist: String(parsed.protagonist || '').trim(),
-            setting: String(parsed.setting || '').trim(),
-            goldenFinger: String(parsed.goldenFinger || '').trim(),
-            coreConflict: String(parsed.coreConflict || '').trim(),
-            hardRules: Array.isArray(parsed.hardRules) ? parsed.hardRules.map(item => String(item).trim()).filter(Boolean) : [],
-          };
-        }
-      } catch { /* ignore malformed pitch block */ }
+function normalizeOptions(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(item => item && typeof item.label === 'string' && item.label.trim())
+    .slice(0, 4)
+    .map(item => {
+      const label = item.label.trim();
+      const hint = typeof item.hint === 'string' ? item.hint.trim() : '';
+      const rawVal = typeof item.value === 'string' ? item.value : item.reply;
+      const value = typeof rawVal === 'string' && rawVal.trim()
+        ? rawVal.trim()
+        : `我选择「${label}」，请顺着这个方向继续细化。`;
+      return { label, hint, value };
+    });
+}
+
+function extractFallbackPrompt(reply, primaryTitle) {
+  const options = [];
+  const seen = new Set();
+  const pushOption = (label, hint, value) => {
+    const key = label.replace(/^[《「“]|[》」”]$/g, '').trim();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    options.push({ label, hint, value });
+  };
+  for (const m of String(reply || '').matchAll(/^\s*[1-4][.、]\s*\*{0,2}([^*\n：:—-]{2,24})\*{0,2}(?:[：:—-]+\s*([^\n]{0,40}))?/gm)) {
+    const label = m[1].trim();
+    const hint = (m[2] || '').trim().replace(/\*{1,2}/g, '');
+    pushOption(label, hint, `我选择「${label}」这个方向，请继续细化细节。`);
+    if (options.length >= 3) break;
+  }
+  if (!options.length) {
+    if (primaryTitle) {
+      const clean = primaryTitle.replace(/^[《「“]|[》」”]$/g, '').trim();
+      if (clean) pushOption(`《${clean}》`, '选择此方向继续细化', `我选《${clean}》这个方向，请继续细化设定。`);
+    }
+    for (const m of String(reply || '').matchAll(/《([^《》\n]{2,18})》/g)) {
+      const clean = m[1].trim();
+      pushOption(`《${clean}》`, '选择此方向继续细化', `我选《${clean}》这个方向，请继续细化设定。`);
+      if (options.length >= 3) break;
     }
   }
-  return { reply: reply || '我们可以继续细化书名、主角和金手指设定。', pitch };
+  if (!options.length) return null;
+  return { question: '选择一个方向继续（或直接在下方自由输入）', options: options.slice(0, 4) };
+}
+
+function extractTagJson(text, tag) {
+  const regex = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, 'i');
+  const match = regex.exec(text);
+  if (!match) return { cleaned: text, parsed: null };
+  const cleaned = text.replace(match[0], '').trim();
+  const body = match[1].trim();
+  const start = body.indexOf('{');
+  const end = body.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    try {
+      return { cleaned, parsed: JSON.parse(body.slice(start, end + 1)) };
+    } catch { /* ignore malformed json */ }
+  }
+  return { cleaned, parsed: null };
+}
+
+export function parseBrainstormResponse(raw) {
+  let working = String(raw ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  const choicesRes = extractTagJson(working, 'choices');
+  working = choicesRes.cleaned;
+  const pitchRes = extractTagJson(working, 'pitch');
+  const reply = pitchRes.cleaned || '我们可以继续细化书名、主角和金手指设定。';
+
+  let pitch = null;
+  if (pitchRes.parsed && typeof pitchRes.parsed === 'object') {
+    const p = pitchRes.parsed;
+    pitch = {
+      title: String(p.title || '').trim(),
+      genre: String(p.genre || '').trim(),
+      protagonist: String(p.protagonist || '').trim(),
+      setting: String(p.setting || '').trim(),
+      goldenFinger: String(p.goldenFinger || '').trim(),
+      coreConflict: String(p.coreConflict || '').trim(),
+      hardRules: Array.isArray(p.hardRules) ? p.hardRules.map(item => String(item).trim()).filter(Boolean) : [],
+    };
+  }
+
+  let prompt = null;
+  if (choicesRes.parsed && typeof choicesRes.parsed === 'object') {
+    const options = normalizeOptions(choicesRes.parsed.options ?? choicesRes.parsed.choices);
+    if (options.length) {
+      prompt = {
+        question: typeof choicesRes.parsed.question === 'string' && choicesRes.parsed.question.trim()
+          ? choicesRes.parsed.question.trim()
+          : '选择一个方向继续',
+        options,
+      };
+    }
+  } else if (pitchRes.parsed?.choices) {
+    const options = normalizeOptions(pitchRes.parsed.choices);
+    if (options.length) prompt = { question: '选择一个方向继续', options };
+  }
+  if (!prompt) {
+    prompt = extractFallbackPrompt(reply, pitch?.title);
+  }
+
+  return { reply, prompt, pitch };
 }
 
 export function pitchToBibleMd(pitch) {
@@ -156,6 +240,11 @@ function scriptedBrainstorm(messages) {
     goldenFinger: '「映忆之眼」：触碰典当物可窥见原主留下的最后一幕记忆；代价是每次使用会短暂遗忘自己一段日常记忆。',
     coreConflict: '雨夜有人典当带血怀表，沈知微窥见命案真相却被幕后势力盯上，必须借当铺铁律周旋自保。',
     hardRules: ['窥见记忆后必须付出遗忘自身记忆的代价。', '当铺内不可直接动武，违者触发契约反噬。', '已死亡角色不得无理由复活出场。'],
+    choices: [
+      { label: `《${customTitle || '雾城第七当铺'}》`, hint: '当铺铁律 + 映忆破案', reply: `我选《${customTitle || '雾城第七当铺'}》，细化主角与掌柜的关系和第一案。` },
+      { label: '《典忆录》', hint: '偏冷峻单元剧悬疑风', reply: '我选《典忆录》，把金手指的遗忘代价写得更狠一点。' },
+      { label: '《雨夜契约行》', hint: '帮派势力博弈更重', reply: '我选《雨夜契约行》，突出雾城军阀与帮派暗战。' },
+    ],
   } : {
     title: customTitle || '残钱问道',
     genre: '凡人流悬疑修仙',
@@ -164,6 +253,26 @@ function scriptedBrainstorm(messages) {
     goldenFinger: '「三息残钱」：每日最多回溯三息时间，看清一次生死杀招；代价是每次动用折损三月寿元，且无法凭空涨修为。',
     coreConflict: '药园管事设局陷害林砚顶罪，他借残钱在绝境中反杀脱身、拿到内门凭证，并察觉灵脉枯竭背后隐藏更大阴谋。',
     hardRules: ['每日最多回溯三息且必损三月寿元。', '前三章内不得无代价越级碾压高阶修士。', '已确认死亡的角色不得在后续章节活着出场。'],
+    choices: [
+      { label: `《${customTitle || '残钱问道'}》`, hint: '药园杂役 + 三息残钱损寿元', reply: `我选《${customTitle || '残钱问道'}》，继续细化主角人设和药园困局。` },
+      { label: '《借命三息》', hint: '更偏冷峻生死博弈感', reply: '我选《借命三息》这个书名，把寿元代价和紧迫感拉满。' },
+      { label: '《青石暗账》', hint: '宗门暗账与灵脉阴谋线', reply: '我选《青石暗账》，加重宗门悬疑调查线。' },
+    ],
+  };
+  const prompt = suspense ? {
+    question: '先定哪个书名与切入方向？',
+    options: [
+      { label: `《${customTitle || '雾城第七当铺'}》`, hint: '当铺铁律 + 映忆破案', value: `我选《${customTitle || '雾城第七当铺'}》，细化主角与掌柜的关系和第一案。` },
+      { label: '《典忆录》', hint: '偏冷峻单元剧悬疑风', value: '我选《典忆录》，把金手指的遗忘代价写得更狠一点。' },
+      { label: '《雨夜契约行》', hint: '帮派势力博弈更重', value: '我选《雨夜契约行》，突出雾城军阀与帮派暗战。' },
+    ],
+  } : {
+    question: '先定哪个书名与切入方向？',
+    options: [
+      { label: `《${customTitle || '残钱问道'}》`, hint: '药园杂役 + 三息残钱损寿元', value: `我选《${customTitle || '残钱问道'}》，继续细化主角人设和药园困局。` },
+      { label: '《借命三息》', hint: '更偏冷峻生死博弈感', value: '我选《借命三息》这个书名，把寿元代价和紧迫感拉满。' },
+      { label: '《青石暗账》', hint: '宗门暗账与灵脉阴谋线', value: '我选《青石暗账》，加重宗门悬疑调查线。' },
+    ],
   };
   const reply = [
     `顺着你的想法，我先帮你碰撞了这套立项方向，书名候选：**《${pitch.title}》**（备选：《借命三息》《青石暗账》）：`,
@@ -171,9 +280,9 @@ function scriptedBrainstorm(messages) {
     `- **金手指与代价**：${pitch.goldenFinger}`,
     `- **第一卷抓手**：${pitch.coreConflict}`,
     '',
-    '右侧已经帮你实时整理成结构化立项卡了。你可以继续跟我聊（比如“把书名改成《xxx》”“把金手指代价改狠一点”），聊满意后直接点右下角**「采纳立项，进入创作工作台」**！',
+    '右侧已经帮你实时整理成结构化立项卡了。你可以直接点下方选项继续细化，或在输入框自由补充。',
   ].join('\n');
-  return { reply, pitch, bibleMd: pitchToBibleMd(pitch), modelId: 'scripted' };
+  return { reply, prompt, pitch, bibleMd: pitchToBibleMd(pitch), modelId: 'scripted' };
 }
 
 export function parseOutlineJson(raw, fallbackCount = 3) {
@@ -309,7 +418,21 @@ export function createWritingPipeline({ store, novelLibrary = null, embed = embe
     const context = {
       systemPrompt: system,
       messages: messages?.length
-        ? messages.map(m => ({ role: m.role, content: m.content, timestamp: Date.now() }))
+        ? messages.map(({ role, content }) => {
+          const timestamp = Date.now();
+          if (role === 'user') return { role, content, timestamp };
+          return {
+            role: 'assistant',
+            content: [{ type: 'text', text: content }],
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+            stopReason: 'stop',
+            timestamp,
+          };
+        })
         : [{ role: 'user', content: prompt, timestamp: Date.now() }],
     };
     const options = {
@@ -364,22 +487,22 @@ export function createWritingPipeline({ store, novelLibrary = null, embed = embe
       }
       let rawAccum = '';
       let emittedLen = 0;
-      let inPitch = false;
+      let inStructured = false;
       const onDelta = onEvent ? delta => {
         rawAccum += delta;
-        if (inPitch) return;
-        const tagIdx = rawAccum.search(/<pitch\b/i);
+        if (inStructured) return;
+        const tagIdx = rawAccum.search(/<(?:choices|pitch)\b/i);
         if (tagIdx !== -1) {
           if (tagIdx > emittedLen) {
             emit({ type: 'delta', text: rawAccum.slice(emittedLen, tagIdx) });
             emittedLen = tagIdx;
           }
-          inPitch = true;
-          emit({ type: 'stage', stage: 'pitch', label: '正在整理右侧结构化立项卡…' });
+          inStructured = true;
+          emit({ type: 'stage', stage: 'pitch', label: '正在整理选项与右侧立项卡…' });
           return;
         }
-        // Hold back trailing potential '<pitch' prefix (up to 7 chars) so raw tag never flashes.
-        const safeEnd = Math.max(emittedLen, rawAccum.length - 7);
+        // Hold back trailing potential '<choices' prefix (up to 9 chars) so raw tags never flash.
+        const safeEnd = Math.max(emittedLen, rawAccum.length - 9);
         if (safeEnd > emittedLen) {
           emit({ type: 'delta', text: rawAccum.slice(emittedLen, safeEnd) });
           emittedLen = safeEnd;
@@ -398,6 +521,7 @@ export function createWritingPipeline({ store, novelLibrary = null, embed = embe
       const parsed = parseBrainstormResponse(raw);
       return {
         reply: parsed.reply,
+        prompt: parsed.prompt,
         pitch: parsed.pitch,
         bibleMd: parsed.pitch ? pitchToBibleMd(parsed.pitch) : '',
         modelId: modelSelection?.key ?? 'scripted',

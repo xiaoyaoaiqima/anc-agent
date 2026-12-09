@@ -1,6 +1,8 @@
 node_modules/
 .env*
 !.env.example
+!.env.prod.example
+.video_agent/
 .vercel/
 .data/
 *.sqlite*

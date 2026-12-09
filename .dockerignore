@@ -1,0 +1,13 @@
+.git
+.github
+.next
+.data
+.video_agent
+.env
+.env.*
+!.env.prod.example
+node_modules
+test
+fixtures
+npm-debug.log*
+*.sqlite*

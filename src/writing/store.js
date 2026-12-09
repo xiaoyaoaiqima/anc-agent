@@ -53,14 +53,31 @@ export function createWritingStore({ path = ':memory:', blobs = createBlobStore(
       model_id TEXT,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS writing_ideation_sessions (
+      id TEXT PRIMARY KEY,
+      workspace TEXT NOT NULL,
+      title TEXT NOT NULL,
+      messages_json TEXT NOT NULL DEFAULT '[]',
+      prompt_json TEXT,
+      pitch_json TEXT,
+      bible_md TEXT NOT NULL DEFAULT '',
+      adopted_work_id TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS writing_works_workspace ON writing_works(workspace, updated_at DESC);
     CREATE INDEX IF NOT EXISTS writing_chapters_work ON writing_chapters(work_id, ordinal);
     CREATE INDEX IF NOT EXISTS writing_versions_chapter ON writing_chapter_versions(chapter_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS writing_ideation_workspace ON writing_ideation_sessions(workspace, updated_at DESC);
   `);
 
   const run = (sql, ...args) => db.prepare(sql).run(...args);
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
+  const ideationCols = new Set(all('PRAGMA table_info(writing_ideation_sessions)').map(c => c.name));
+  if (!ideationCols.has('prompt_json')) {
+    db.exec('ALTER TABLE writing_ideation_sessions ADD COLUMN prompt_json TEXT');
+  }
   const transaction = action => {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -113,6 +130,31 @@ export function createWritingStore({ path = ':memory:', blobs = createBlobStore(
     createdAt: row.created_at,
   });
 
+  const toIdeation = row => {
+    if (!row) return null;
+    const messages = JSON.parse(row.messages_json || '[]');
+    const prompt = row.prompt_json ? JSON.parse(row.prompt_json) : null;
+    const pitch = row.pitch_json ? JSON.parse(row.pitch_json) : null;
+    return {
+      id: row.id,
+      title: row.title,
+      messages,
+      messageCount: messages.length,
+      prompt,
+      pitch,
+      bibleMd: row.bible_md || '',
+      adoptedWorkId: row.adopted_work_id ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  };
+
+  const ownedIdeation = (workspace, sessionId) => {
+    const row = get('SELECT * FROM writing_ideation_sessions WHERE id=? AND workspace=?', sessionId, workspace);
+    if (!row) throw new AppError(404, '找不到该灵感会话。');
+    return row;
+  };
+
   const ownedWork = (workspace, workId) => {
     const work = get('SELECT * FROM writing_works WHERE id=? AND workspace=?', workId, workspace);
     if (!work) throw new AppError(404, '找不到该创作作品。');
@@ -129,6 +171,55 @@ export function createWritingStore({ path = ':memory:', blobs = createBlobStore(
   return {
     blobs,
     close: () => db.close(),
+
+    listIdeationSessions(workspace) {
+      return all('SELECT * FROM writing_ideation_sessions WHERE workspace=? ORDER BY updated_at DESC, rowid DESC', workspace)
+        .map(row => {
+          const item = toIdeation(row);
+          return {
+            id: item.id,
+            title: item.title,
+            messageCount: item.messageCount,
+            pitchTitle: item.pitch?.title ?? null,
+            adoptedWorkId: item.adoptedWorkId,
+            createdAt: item.createdAt,
+            updatedAt: item.updatedAt,
+          };
+        });
+    },
+
+    createIdeationSession(workspace, { title = '新灵感对话' } = {}) {
+      const id = randomUUID();
+      const now = Date.now();
+      run(`INSERT INTO writing_ideation_sessions(id,workspace,title,messages_json,pitch_json,bible_md,adopted_work_id,created_at,updated_at)
+        VALUES (?,?,?,'[]',NULL,'',NULL,?,?)`, id, workspace, title, now, now);
+      return toIdeation(get('SELECT * FROM writing_ideation_sessions WHERE id=?', id));
+    },
+
+    getIdeationSession(workspace, sessionId) {
+      return toIdeation(ownedIdeation(workspace, sessionId));
+    },
+
+    updateIdeationSession(workspace, sessionId, { title, messages, prompt, pitch, bibleMd, adoptedWorkId } = {}) {
+      const existing = ownedIdeation(workspace, sessionId);
+      const nextTitle = title !== undefined ? title : existing.title;
+      const nextMessages = messages !== undefined ? JSON.stringify(messages) : existing.messages_json;
+      const nextPrompt = prompt !== undefined ? (prompt ? JSON.stringify(prompt) : null) : existing.prompt_json;
+      const nextPitch = pitch !== undefined ? (pitch ? JSON.stringify(pitch) : null) : existing.pitch_json;
+      const nextBible = bibleMd !== undefined ? bibleMd : existing.bible_md;
+      const nextAdopted = adoptedWorkId !== undefined ? adoptedWorkId : existing.adopted_work_id;
+      const now = Date.now();
+      run(`UPDATE writing_ideation_sessions
+        SET title=?,messages_json=?,prompt_json=?,pitch_json=?,bible_md=?,adopted_work_id=?,updated_at=?
+        WHERE id=?`, nextTitle, nextMessages, nextPrompt, nextPitch, nextBible, nextAdopted, now, existing.id);
+      return toIdeation(get('SELECT * FROM writing_ideation_sessions WHERE id=?', existing.id));
+    },
+
+    deleteIdeationSession(workspace, sessionId) {
+      const existing = ownedIdeation(workspace, sessionId);
+      run('DELETE FROM writing_ideation_sessions WHERE id=?', existing.id);
+      return { ok: true, id: existing.id };
+    },
 
     listWorks(workspace) {
       return all(`SELECT w.*,

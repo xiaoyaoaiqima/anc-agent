@@ -1,9 +1,11 @@
 import { connection } from 'next/server';
 import './globals.css';
+import { AppProvider } from './lib/app-context';
+import { AppShell } from './components/app-shell';
 
 export const metadata = {
-  title: 'ANC Agent · 工作区',
-  description: 'ANC Agent 组织级 Agent 演示工作台',
+  title: '墨枢 · Novel Studio',
+  description: '专为长篇小说打造的结构化 AI 创作工作台',
   icons: 'data:,',
 };
 
@@ -13,7 +15,11 @@ export default async function RootLayout({ children }) {
   await connection(); // Next.js needs the current request's CSP nonce.
   return (
     <html lang="zh-CN">
-      <body>{children}</body>
+      <body>
+        <AppProvider>
+          <AppShell>{children}</AppShell>
+        </AppProvider>
+      </body>
     </html>
   );
 }

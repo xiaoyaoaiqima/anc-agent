@@ -2,7 +2,8 @@
 
 import { useEffect, useState, use, useRef } from 'react';
 import Link from 'next/link';
-import { novelApi, useNovelWorkbench } from '../../../novel-context';
+import { apiJson as novelApi } from '../../../../lib/api';
+import { useApp as useNovelWorkbench } from '../../../../lib/app-context';
 
 export default function WorkChapterWritePage({ params }) {
   const { id } = use(params);

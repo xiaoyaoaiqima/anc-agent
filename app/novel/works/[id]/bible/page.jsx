@@ -3,7 +3,8 @@
 import { useEffect, useState, use } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { novelApi, useNovelWorkbench } from '../../../novel-context';
+import { apiJson as novelApi } from '../../../../lib/api';
+import { useApp as useNovelWorkbench } from '../../../../lib/app-context';
 
 export default function WorkBibleAndOutlinePage({ params }) {
   const { id } = use(params);

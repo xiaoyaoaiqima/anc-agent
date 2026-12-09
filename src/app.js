@@ -3,44 +3,32 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
-import { runAgent } from './agent.js';
 import { createModelCatalog, requireModel, validateModelCredential } from './models.js';
 import { BUILTIN_NOVEL_ID } from './novel.js';
 import { createLimiter, mountAuth, trustProxy } from './security.js';
 import { hostInfo, ollamaStatusSnapshot } from './host.js';
 import { openSse, sseHeartbeat, sseSend } from './sse.js';
-import { actors, creators } from './seed.js';
+import { actors } from './seed.js';
 import { AppError, createStore } from './store.js';
-import { contentDisposition } from './blob-store.js';
-import { createRag } from './rag.js';
 import { createWritingStore } from './writing/store.js';
 import { createWritingPipeline } from './writing/pipeline.js';
+import { embeddingConfig } from './embedding.js';
+import { checkPgHealth } from './infra/pg.js';
+import { checkRedisHealth } from './infra/redis.js';
+import { getQueueMetrics } from './infra/queue.js';
 
 function requireText(value, label, limit) {
   if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new AppError(400, `${label}需填写，最多 ${limit} 字。`);
   return value.trim();
 }
 
-function patch(body) {
-  const changes = {};
-  if (body.instructions !== undefined) changes.instructions = requireText(body.instructions, 'Skill 指令', 1600);
-  if (body.ranking !== undefined) {
-    if (!['hands-on', 'engagement'].includes(body.ranking)) throw new AppError(400, '排序方式无效。');
-    changes.ranking = body.ranking;
-  }
-  if (!Object.keys(changes).length) throw new AppError(400, '请填写变更。');
-  return changes;
-}
-
-export function createApp({ store, agent = runAgent, rag, blobs, novel, novelLibrary, writingStore, writingPipeline, localModels, auth, validateCredential = validateModelCredential, models = createModelCatalog({ localModels, novelModel: novel?.modelId }) } = {}) {
+export function createApp({ store, blobs, novel, novelLibrary, writingStore, writingPipeline, localModels, auth, validateCredential = validateModelCredential, models = createModelCatalog({ localModels, novelModel: novel?.modelId }) } = {}) {
   if (!store) {
     const path = process.env.ANC_DB || (process.env.VERCEL ? join(tmpdir(), 'anc-demo.sqlite') : '.data/anc.sqlite');
     mkdirSync(dirname(path), { recursive: true });
     store = createStore(path);
-    rag ??= createRag(path === ':memory:' ? path : `${path}.knowledge`, blobs ? { blobs } : undefined);
     writingStore ??= createWritingStore({ path: path === ':memory:' ? ':memory:' : `${path}.writing`, ...(blobs ? { blobs } : {}) });
   }
-  rag ??= createRag(':memory:', blobs ? { blobs } : undefined);
   writingStore ??= createWritingStore({ path: ':memory:', ...(blobs ? { blobs } : {}) });
   writingPipeline ??= createWritingPipeline({ store: writingStore, novelLibrary, localModels });
   store.syncCatalog(models.projects);
@@ -48,14 +36,13 @@ export function createApp({ store, agent = runAgent, rag, blobs, novel, novelLib
   app.disable('x-powered-by');
   app.set('trust proxy', trustProxy(process.env.ANC_TRUST_PROXY, Boolean(auth?.publicOrigin)));
   const json = express.json({ limit: '20kb' });
-  const pdfJson = express.json({ limit: '2900kb' });
   const writingJson = express.json({ limit: '2mb' });
   // A whole novel rides in one request, so its route gets a dedicated ceiling.
   const novelJson = express.json({ limit: '26mb' });
   app.use((req, res, next) => {
     if (req.method === 'POST' && req.path.startsWith('/api/knowledge/novel/works')) return novelJson(req, res, next);
     if ((req.method === 'POST' || req.method === 'PATCH') && req.path.startsWith('/api/writing/')) return writingJson(req, res, next);
-    return (req.path === '/api/knowledge/documents' && req.method === 'POST' ? pdfJson : json)(req, res, next);
+    return json(req, res, next);
   });
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
@@ -81,6 +68,23 @@ export function createApp({ store, agent = runAgent, rag, blobs, novel, novelLib
     }
     res.set('Cache-Control', 'no-store');
     next();
+  });
+  api.get('/health', async (_req, res) => {
+    const [postgres, redis, queue] = await Promise.all([
+      checkPgHealth(),
+      checkRedisHealth(),
+      getQueueMetrics(),
+    ]);
+    const emb = embeddingConfig();
+    const healthy = postgres.status !== 'error' && redis.status !== 'error';
+    res.status(healthy ? 200 : 503).json({
+      ok: healthy,
+      service: 'novel-studio',
+      postgres,
+      redis,
+      queue,
+      embedding: { mode: emb.mode, provider: emb.provider, model: emb.model, dimensions: emb.dimensions },
+    });
   });
   if (auth) mountAuth(api, store, auth);
   else api.get('/auth/status', (_req, res) => res.json({ enabled: false }));
@@ -313,29 +317,6 @@ export function createApp({ store, agent = runAgent, rag, blobs, novel, novelLib
     store.setSessionDocuments(req.workspace, req.actor.id, session.id, ids);
     res.json(snapshot(req));
   });
-  api.get('/knowledge/documents', async (req, res) => res.json(await rag.documents(req.workspace)));
-  api.get('/knowledge/documents/:product/:key/file', async (req, res) => {
-    const { product, key } = req.params;
-    if (!['daily', 'family'].includes(product)) throw new AppError(404, '找不到该资料。');
-    const download = req.query.download === '1' || req.query.download === 'true';
-    if (req.query.raw === '1') {
-      const file = await rag.readDocumentFile(req.workspace, product, key);
-      res.set('Content-Type', file.contentType);
-      res.set('Content-Disposition', contentDisposition(download ? 'attachment' : 'inline', file.filename));
-      return res.send(file.buffer);
-    }
-    const file = await rag.documentFile(req.workspace, product, key, { download });
-    const url = file.mode === 's3'
-      ? file.url
-      : `/api/knowledge/documents/${product}/${encodeURIComponent(key)}/file?raw=1${download ? '&download=1' : ''}`;
-    if (req.query.redirect === '1') return res.redirect(302, url);
-    res.json({ mode: file.mode, url, expiresIn: file.expiresIn, filename: file.filename, title: file.title, format: file.format });
-  });
-  api.get('/knowledge/documents/:product/:key/pages/:page', async (req, res) => {
-    const { product, key, page } = req.params;
-    if (!['daily', 'family'].includes(product) || !/^[1-9]\d{0,8}$/.test(page)) throw new AppError(404, '找不到该资料页。');
-    res.json(await rag.documentPage(req.workspace, product, key, Number(page)));
-  });
   if (novel?.listChapters) {
     api.get('/knowledge/novel/chapters', (_req, res) => res.json(novel.listChapters()));
     api.get('/knowledge/novel/chapters/:number', (req, res) => {
@@ -364,35 +345,39 @@ export function createApp({ store, agent = runAgent, rag, blobs, novel, novelLib
       res.status(202).json(await novelLibrary.importVersion(req.workspace, req.params.id, text));
     });
   }
-  api.post('/knowledge/documents', async (req, res) => {
-    if (req.actor.role !== 'admin') throw new AppError(403, '由管理员导入和更新品牌资料。');
-    const { product } = req.body;
-    if (!['daily', 'family'].includes(product)) throw new AppError(400, '请选择所属产品。');
-    const key = requireText(req.body.key, '资料 ID', 48);
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(key)) throw new AppError(400, '资料 ID 使用小写字母、数字和连字符。');
-    const title = requireText(req.body.title, '资料标题', 120);
-    const encoded = requireText(req.body.pdf, 'PDF 文件', 2_800_000);
-    if (!/^[a-zA-Z0-9+/]+={0,2}$/.test(encoded)) throw new AppError(400, 'PDF 文件编码无效。');
-    const result = await rag.ingestPdf(req.workspace, { product, key, title, pdf: Buffer.from(encoded, 'base64') });
-    res.status(result.unchanged ? 200 : 201).json(result);
-  });
   const optionalText = (value, label, limit) => {
     if (value === undefined) return undefined;
     if (typeof value !== 'string' || value.length > limit) throw new AppError(400, `${label}最多 ${limit} 字。`);
     return value;
   };
   api.get('/writing/references', (req, res) => res.json(novelLibrary ? novelLibrary.catalog(req.workspace) : []));
+  api.get('/writing/ideation/sessions', (req, res) => res.json(writingStore.listIdeationSessions(req.workspace)));
+  api.post('/writing/ideation/sessions', (req, res) => {
+    const title = optionalText(req.body.title, '会话标题', 120)?.trim() || '新灵感对话';
+    res.status(201).json(writingStore.createIdeationSession(req.workspace, { title }));
+  });
+  api.get('/writing/ideation/sessions/:id', (req, res) => res.json(writingStore.getIdeationSession(req.workspace, req.params.id)));
+  api.patch('/writing/ideation/sessions/:id', (req, res) => {
+    const title = req.body.title !== undefined ? requireText(req.body.title, '会话标题', 120) : undefined;
+    const pitch = req.body.pitch !== undefined ? req.body.pitch : undefined;
+    const bibleMd = optionalText(req.body.bibleMd, '设定卡', 200_000);
+    const adoptedWorkId = req.body.adoptedWorkId !== undefined ? (req.body.adoptedWorkId ? String(req.body.adoptedWorkId) : null) : undefined;
+    res.json(writingStore.updateIdeationSession(req.workspace, req.params.id, { title, pitch, bibleMd, adoptedWorkId }));
+  });
+  api.delete('/writing/ideation/sessions/:id', (req, res) => res.json(writingStore.deleteIdeationSession(req.workspace, req.params.id)));
   api.get('/writing/works', (req, res) => res.json(writingStore.listWorks(req.workspace)));
   api.post('/writing/brainstorm', async (req, res) => {
     const messages = Array.isArray(req.body.messages) ? req.body.messages : [];
+    const sessionId = typeof req.body.sessionId === 'string' && req.body.sessionId.trim() ? req.body.sessionId.trim() : null;
+    if (sessionId) writingStore.getIdeationSession(req.workspace, sessionId);
     const project = getProject(req, 'brand');
     const modelSelection = requireModel(project, req.body.model ?? projectModel(req, 'brand'));
     const ownKey = modelSelection.cloud ? providerKey(req, modelSelection) : undefined;
     if (modelSelection.cloud && !ownKey) store.reserveLiveRun(req.workspace);
     const stream = Boolean(req.body.stream);
     const abort = new AbortController();
-    const onClose = () => { if (!res.writableEnded) abort.abort(); };
-    req.on('close', onClose);
+    const onClose = () => { if (!res.writableFinished) abort.abort(); };
+    res.once('close', onClose);
     const onEvent = stream ? event => sseSend(res, event.type, event) : undefined;
     if (stream) openSse(res);
     const stopHeartbeat = stream ? sseHeartbeat(res) : null;
@@ -400,12 +385,32 @@ export function createApp({ store, agent = runAgent, rag, blobs, novel, novelLib
       const result = await writingPipeline.brainstormPitch({
         messages, modelSelection, providerKey: ownKey, signal: abort.signal, onEvent,
       });
-      if (stream) { sseSend(res, 'done', result); res.end(); } else res.json(result);
+      let savedSession = null;
+      if (sessionId) {
+        const persistedMessages = [
+          ...messages.filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+            .map(m => ({ role: m.role, content: m.content.trim() })),
+          { role: 'assistant', content: result.reply },
+        ];
+        const firstUser = persistedMessages.find(m => m.role === 'user')?.content ?? '';
+        const autoTitle = result.pitch?.title
+          ? `《${result.pitch.title.replace(/^[《「“]|[》」”]$/g, '')}》`
+          : (firstUser.slice(0, 20) || '新灵感对话');
+        savedSession = writingStore.updateIdeationSession(req.workspace, sessionId, {
+          title: autoTitle,
+          messages: persistedMessages,
+          prompt: result.prompt ?? null,
+          ...(result.pitch ? { pitch: result.pitch, bibleMd: result.bibleMd || '' } : {}),
+        });
+      }
+      const payload = savedSession ? { ...result, session: savedSession } : result;
+      if (stream) { sseSend(res, 'done', payload); res.end(); } else res.json(payload);
     } catch (error) {
+      if (res.destroyed) return;
       if (stream) { sseSend(res, 'error', { message: error.status ? error.message : '灵感对话失败，请稍后再试。' }); res.end(); }
       else throw error;
     } finally {
-      req.off('close', onClose);
+      res.off('close', onClose);
       stopHeartbeat?.();
     }
   });
@@ -480,8 +485,8 @@ export function createApp({ store, agent = runAgent, rag, blobs, novel, novelLib
     if (modelSelection.cloud && !ownKey) store.reserveLiveRun(req.workspace);
     running.add(lockKey);
     const abort = new AbortController();
-    const onClose = () => { if (!res.writableEnded) abort.abort(); };
-    req.on('close', onClose);
+    const onClose = () => { if (!res.writableFinished) abort.abort(); };
+    res.once('close', onClose);
     const stream = Boolean(req.body.stream);
     const onEvent = stream ? event => sseSend(res, event.type, event) : undefined;
     if (stream) openSse(res);
@@ -501,10 +506,11 @@ export function createApp({ store, agent = runAgent, rag, blobs, novel, novelLib
       });
       if (stream) { sseSend(res, 'done', result); res.end(); } else res.status(201).json(result);
     } catch (error) {
+      if (res.destroyed) return;
       if (stream) { sseSend(res, 'error', { message: error.status ? error.message : '章节生成失败，请稍后再试。' }); res.end(); }
       else throw error;
     } finally {
-      req.off('close', onClose);
+      res.off('close', onClose);
       stopHeartbeat?.();
       running.delete(lockKey);
     }
@@ -562,77 +568,6 @@ export function createApp({ store, agent = runAgent, rag, blobs, novel, novelLib
       if (local) localNovelRuns--;
     }
   });
-  api.post('/chat', async (req, res) => {
-    const message = requireText(req.body.message, '消息', 1000);
-    const session = getSession(req, 'brand', req.body.sessionId);
-    const modelSelection = modelFor(req, 'brand', session);
-    const history = historyFor(req, 'brand', session);
-    const shares = activeShares(req, 'brand');
-    const previousTurn = history.at(-1)?.skill;
-    const previous = previousTurn?.shared ? previousTurn.workflow : previousTurn?.id;
-    const inferred = /舆情|口碑|评价摘要/.test(message) ? 'sentiment'
-      : /达人|KOC|实拍|投放/i.test(message) && previous === 'sentiment' ? 'creator-match' : previous || 'creator-match';
-    const workflowFor = skill => skill.tools.includes('summarize_sentiment') ? 'sentiment' : 'creator-match';
-    const shared = req.body.skillId
-      ? shares.find(skill => skill.id === req.body.skillId)
-      : shares.find(skill => skill.mode === 'auto' && workflowFor(skill) === inferred);
-    const skill = shared ?? store.getSkill(req.workspace, req.actor.id, req.body.skillId || inferred);
-    const product = req.body.product === 'family' ? 'family' : 'daily';
-    const key = `${req.workspace}:${req.actor.id}`;
-    if (running.has(key) || running.size >= 10) throw new AppError(429, '已有任务正在处理，请稍后再试。');
-    // The demo quota guards the server's own keys; a key the account saved is charged to that account instead.
-    const ownKey = modelSelection.cloud ? providerKey(req, modelSelection) : undefined;
-    if (modelSelection.cloud && !ownKey) store.reserveLiveRun(req.workspace);
-    running.add(key);
-    const onEvent = req.body.stream ? event => sseSend(res, event.type, event) : undefined;
-    if (req.body.stream) openSse(res);
-    const stopHeartbeat = req.body.stream ? sseHeartbeat(res) : null;
-    try {
-      await rag.ready();
-      const context = history.filter(turn => (turn.product || 'daily') === product);
-      const output = await agent({ skill, message, history: context, product, modelSelection, providerKey: ownKey, onEvent, searchBrand: query => rag.search(query, product, req.workspace) });
-      const turn = { ...output, ...(shared ? { draft: null } : {}), id: randomUUID(), message, product,
-        sessionId: session.id, model: modelSelection, time: Date.now(),
-        skill: { id: skill.id, name: skill.name, version: skill.version, ...(shared ? { shared: true, workflow: workflowFor(skill) } : {}) } };
-      store.addTurn(req.workspace, req.actor.id, turn);
-      if (req.body.stream) { sseSend(res, 'done', turn); res.end(); } else res.json(turn);
-    } catch (error) {
-      if (req.body.stream) { sseSend(res, 'error', { message: error.status ? error.message : '处理失败，请稍后再试。' }); res.end(); }
-      else throw error;
-    } finally {
-      stopHeartbeat?.();
-      running.delete(key);
-    }
-  });
-  api.post('/skills/:id/fork', (req, res) => res.status(201).json(store.privateCopy(req.workspace, req.actor.id, req.params.id)));
-  api.patch('/skills/:id', (req, res) => res.json(store.editPrivate(req.workspace, req.actor.id, req.params.id, req.body.baseVersion, patch(req.body))));
-  api.post('/skills/:id/save-draft', (req, res) => res.json(store.saveDraft(req.workspace, req.actor.id, req.params.id,
-    req.body.baseVersion, patch(req.body), requireText(req.body.sourceTurnId, '对话 ID', 60))));
-  api.post('/skills/:id/proposals', (req, res) => {
-    if (auth) throw new AppError(403, '全员共享由系统管理员发布。');
-    const skill = store.getSkill(req.workspace, req.actor.id, req.params.id);
-    if (skill.version !== req.body.baseVersion) throw new AppError(409, '草案依据的版本已变化。');
-    const turnId = req.body.sourceTurnId;
-    if (turnId && !store.turns(req.workspace, req.actor.id).some(turn => turn.id === turnId && turn.skill?.id === skill.id)) {
-      throw new AppError(400, '草稿来源与当前 Skill 不匹配。');
-    }
-    res.status(201).json(store.propose(req.workspace, req.actor.id, skill, patch(req.body), turnId));
-  });
-  api.post('/proposals/:id/publish', (req, res) => {
-    if (auth) throw new AppError(403, '请通过 Skill 管理发布全员共享版本。');
-    res.json(store.publish(req.workspace, req.actor, req.params.id));
-  });
-  api.post('/mock/production/jobs', (req, res) => {
-    const token = requireText(req.get('idempotency-key'), '幂等键', 120);
-    const creatorIds = req.body.creatorIds;
-    if (!Array.isArray(creatorIds) || !creatorIds.length || creatorIds.length > 3 ||
-        new Set(creatorIds).size !== creatorIds.length ||
-        creatorIds.some(id => !creators.some(creator => creator.id === id))) throw new AppError(400, '请选择有效的达人账号。');
-    const config = { sellingPoint: requireText(req.body.sellingPoint, '卖点', 200), persona: requireText(req.body.persona, '人设', 200),
-      format: requireText(req.body.format, '体裁', 200), creatorIds };
-    res.json(store.job(req.workspace, req.actor.id, token, config));
-  });
-  api.get('/mock/production/jobs/:id', (req, res) => res.json(store.getJob(req.workspace, req.actor.id, req.params.id)));
   app.use('/api', api);
   app.use((_req, res) => res.status(404).json({ error: '未找到接口。' }));
   // Provider errors can echo a key, so log text is redacted before it reaches the console.

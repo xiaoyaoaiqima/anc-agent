@@ -5,6 +5,12 @@ import { createBlobStore } from './src/blob-store.js';
 import { createApp } from './src/app.js';
 import { createNovelAgent } from './src/novel.js';
 import { createNovelLibrary } from './src/novel-library.js';
+import { initPgSchema, pgEnabled } from './src/infra/pg.js';
+
+if (pgEnabled()) {
+  const pgInfo = await initPgSchema();
+  console.log('[server] PostgreSQL + pgvector initialized:', pgInfo);
+}
 
 const port = Number(process.env.PORT || 3400);
 const host = process.env.HOST || '127.0.0.1';

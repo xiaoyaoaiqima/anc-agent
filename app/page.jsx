@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
 
-export default function LegacyWritingRedirect() {
+export default function HomePage() {
   redirect('/novel/ideation');
 }

@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { novelApi, useNovelWorkbench } from '../novel-context';
-import { MarkdownText } from '../markdown-text';
+import { apiJson as novelApi } from '../../lib/api';
+import { useApp as useNovelWorkbench } from '../../lib/app-context';
+import { MarkdownText } from '../../components/markdown-text';
+import { ChoicePrompt } from '../../components/choice-prompt';
 
 const CHAT_PROMPTS = [
   '帮我想一本凡人流修仙：要一个有记忆点的书名、谨慎型主角，和有明确代价的金手指',
@@ -15,7 +17,10 @@ export default function NovelIdeationPage() {
   const router = useRouter();
   const { selectedModel, refreshWorks, setWorkDirection } = useNovelWorkbench();
   const [mode, setMode] = useState('chat');
+  const [sessions, setSessions] = useState([]);
+  const [sessionId, setSessionId] = useState('');
   const [messages, setMessages] = useState([]);
+  const [pendingPrompt, setPendingPrompt] = useState(null);
   const [input, setInput] = useState('');
   const [pitch, setPitch] = useState(null);
   const [pitchBibleMd, setPitchBibleMd] = useState('');
@@ -24,12 +29,94 @@ export default function NovelIdeationPage() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
+  const loadSessionDetail = useCallback(async id => {
+    const detail = await novelApi(`/writing/ideation/sessions/${id}`);
+    setSessionId(detail.id);
+    setMessages(detail.messages ?? []);
+    setPendingPrompt(detail.prompt ?? null);
+    setPitch(detail.pitch ?? null);
+    setPitchBibleMd(detail.bibleMd || '');
+  }, []);
+
+  const refreshSessions = useCallback(async () => {
+    const list = await novelApi('/writing/ideation/sessions');
+    setSessions(list);
+    return list;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const list = await novelApi('/writing/ideation/sessions');
+        if (!active) return;
+        setSessions(list);
+        if (list.length) {
+          const detail = await novelApi(`/writing/ideation/sessions/${list[0].id}`);
+          if (!active) return;
+          setSessionId(detail.id);
+          setMessages(detail.messages ?? []);
+          setPendingPrompt(detail.prompt ?? null);
+          setPitch(detail.pitch ?? null);
+          setPitchBibleMd(detail.bibleMd || '');
+        }
+      } catch (err) {
+        if (active && err.status !== 401) setError(err.message);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  async function createNewSession() {
+    setError('');
+    try {
+      const created = await novelApi('/writing/ideation/sessions', 'POST', { title: '新灵感对话' });
+      setSessionId(created.id);
+      setMessages([]);
+      setPendingPrompt(null);
+      setPitch(null);
+      setPitchBibleMd('');
+      await refreshSessions();
+      return created.id;
+    } catch (err) {
+      setError(err.message);
+      return null;
+    }
+  }
+
+  async function removeSession(id) {
+    setError('');
+    try {
+      await novelApi(`/writing/ideation/sessions/${id}`, 'DELETE');
+      const list = await refreshSessions();
+      if (sessionId === id) {
+        if (list.length) {
+          await loadSessionDetail(list[0].id);
+        } else {
+          setSessionId('');
+          setMessages([]);
+          setPendingPrompt(null);
+          setPitch(null);
+          setPitchBibleMd('');
+        }
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function sendBrainstorm(text) {
     const content = (text ?? input).trim();
     if (!content || busy) return;
     setError('');
+    let activeSessionId = sessionId;
+    if (!activeSessionId) {
+      activeSessionId = await createNewSession();
+      if (!activeSessionId) return;
+    }
     const history = [...messages, { role: 'user', content }];
     setMessages([...history, { role: 'assistant', content: '' }]);
+    setPendingPrompt(null);
     setInput('');
     setBusy('AI 立项策划正在思考…');
     try {
@@ -37,6 +124,7 @@ export default function NovelIdeationPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          sessionId: activeSessionId,
           messages: history,
           model: selectedModel,
           stream: true,
@@ -77,10 +165,12 @@ export default function NovelIdeationPage() {
       }
       if (finalResult) {
         setMessages([...history, { role: 'assistant', content: finalResult.reply }]);
+        setPendingPrompt(finalResult.prompt ?? null);
         if (finalResult.pitch) {
           setPitch(finalResult.pitch);
           setPitchBibleMd(finalResult.bibleMd || '');
         }
+        await refreshSessions();
       }
     } catch (err) {
       setMessages(history);
@@ -117,6 +207,14 @@ export default function NovelIdeationPage() {
         title: pitch.title.trim(),
         bibleMd,
       });
+      if (sessionId) {
+        await novelApi(`/writing/ideation/sessions/${sessionId}`, 'PATCH', {
+          title: `《${pitch.title.trim().replace(/^[《「“]|[》」”]$/g, '')}》`,
+          pitch,
+          bibleMd,
+          adoptedWorkId: created.id,
+        }).catch(() => {});
+      }
       if (pitch.coreConflict) setWorkDirection(created.id, pitch.coreConflict);
       await refreshWorks();
       router.push(`/novel/works/${created.id}/bible`);
@@ -152,7 +250,7 @@ export default function NovelIdeationPage() {
         <div>
           <h1>💡 灵感立项</h1>
           <p className="muted wb-mt-6 wb-text-md">
-            先通过对话自由发散书名、主角、时代背景与金手指；右侧实时收束为结构化立项卡，采纳后进入「设定与大纲」。
+            每个灵感会话都会自动落库保存；聊出满意的书名与设定后，一键采纳送入「设定与大纲」。
           </p>
         </div>
         <button type="button" className="wb-btn-secondary" onClick={() => setMode(m => m === 'chat' ? 'manual' : 'chat')}>
@@ -164,97 +262,136 @@ export default function NovelIdeationPage() {
       {busy && <div className="wb-alert wb-alert-info">{busy}</div>}
 
       {mode === 'chat' ? (
-        <div className="wb-ideation-grid">
-          <section className="wb-card wb-chat-card">
-            <div className="wb-chat-head">
-              <span>💬 灵感发散对话</span>
-              <span className="chip">立项策划 Skill</span>
-            </div>
-            <div className="wb-chat-body">
-              {!messages.length && (
-                <div>
-                  <p className="muted wb-mb-12 wb-text-md">
-                    灵感枯竭时，点下面任意开场白，或直接说说你想写的感觉：
-                  </p>
-                  <div className="wb-stack">
-                    {CHAT_PROMPTS.map(prompt => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        disabled={Boolean(busy)}
-                        onClick={() => sendBrainstorm(prompt)}
-                        className="wb-btn-secondary wb-prompt-btn"
-                      >
-                        “{prompt}”
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {messages.map((m, idx) => (
-                <div key={idx} className={`wb-chat-bubble ${m.role} ${m.role === 'user' ? 'wb-prewrap' : 'wb-normal-wrap'}`}>
-                  {m.role === 'assistant' ? (m.content ? <MarkdownText text={m.content} /> : <span className="muted">思考中…</span>) : m.content}
-                </div>
-              ))}
-            </div>
-            <form onSubmit={e => { e.preventDefault(); void sendBrainstorm(); }} className="wb-chat-form">
-              <input
-                className="wb-input wb-flex-1"
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                placeholder="继续碰撞：换个更狠的书名 / 主角改成女扮男装 / 金手指代价改重一点…"
-              />
-              <button type="submit" className="wb-btn-primary" disabled={Boolean(busy) || !input.trim()}>
-                发送
-              </button>
-            </form>
-          </section>
-
-          <section className="wb-card">
-            <div className="wb-title-md wb-mb-12">📋 实时结构化立项卡</div>
-            {!pitch ? (
-              <div className="muted wb-placeholder-box">
-                在左侧发起对话后，AI 会自动在此实时整理：
-                <div className="wb-mt-6 wb-title-sm">书名 · 题材 · 主角人设 · 时代背景 · 金手指 · 第一卷方向</div>
-              </div>
-            ) : (
-              <div className="wb-stack-md">
-                <div>
-                  <label className="wb-label">书名</label>
-                  <input className="wb-input wb-title-sm" value={pitch.title} onChange={e => { setPitch({ ...pitch, title: e.target.value }); setPitchBibleMd(''); }} />
-                </div>
-                <div>
-                  <label className="wb-label">题材</label>
-                  <input className="wb-input" value={pitch.genre} onChange={e => { setPitch({ ...pitch, genre: e.target.value }); setPitchBibleMd(''); }} />
-                </div>
-                <div>
-                  <label className="wb-label">主角人设</label>
-                  <textarea className="wb-textarea" rows={2} value={pitch.protagonist} onChange={e => { setPitch({ ...pitch, protagonist: e.target.value }); setPitchBibleMd(''); }} />
-                </div>
-                <div>
-                  <label className="wb-label">时代背景与环境</label>
-                  <textarea className="wb-textarea" rows={2} value={pitch.setting} onChange={e => { setPitch({ ...pitch, setting: e.target.value }); setPitchBibleMd(''); }} />
-                </div>
-                <div>
-                  <label className="wb-label">金手指与代价</label>
-                  <textarea className="wb-textarea" rows={2} value={pitch.goldenFinger} onChange={e => { setPitch({ ...pitch, goldenFinger: e.target.value }); setPitchBibleMd(''); }} />
-                </div>
-                <div>
-                  <label className="wb-label">第一卷方向</label>
-                  <textarea className="wb-textarea" rows={2} value={pitch.coreConflict} onChange={e => setPitch({ ...pitch, coreConflict: e.target.value })} />
-                </div>
+        <>
+          <div className="wb-session-bar">
+            <button type="button" className="wb-btn-secondary wb-btn-xs" disabled={Boolean(busy)} onClick={createNewSession}>
+              ＋ 新灵感会话
+            </button>
+            {sessions.map(s => (
+              <span key={s.id} className={`wb-session-pill${s.id === sessionId ? ' active' : ''}`}>
                 <button
                   type="button"
-                  className="wb-btn-primary wb-w-full wb-mt-6"
-                  disabled={Boolean(busy) || !pitch.title.trim()}
-                  onClick={adoptPitch}
+                  className="wb-session-pill-btn"
+                  disabled={Boolean(busy)}
+                  onClick={() => void loadSessionDetail(s.id)}
                 >
-                  ✨ 采纳立项，进入「设定与大纲」 →
+                  {s.title}
+                  {s.adoptedWorkId ? ' · ✓已立项' : s.messageCount ? ` (${Math.ceil(s.messageCount / 2)}轮)` : ''}
                 </button>
+                <button
+                  type="button"
+                  className="wb-session-del"
+                  aria-label={`删除 ${s.title}`}
+                  disabled={Boolean(busy)}
+                  onClick={() => void removeSession(s.id)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {!sessions.length && <span className="muted wb-text-xs">发第一句消息将自动创建并保存会话</span>}
+          </div>
+
+          <div className="wb-ideation-grid">
+            <section className="wb-card wb-chat-card">
+              <div className="wb-chat-head">
+                <span>💬 灵感发散对话</span>
+                <span className="chip">自动保存</span>
               </div>
-            )}
-          </section>
-        </div>
+              <div className="wb-chat-body">
+                {!messages.length && (
+                  <div>
+                    <p className="muted wb-mb-12 wb-text-md">
+                      灵感枯竭时，点下面任意开场白，或直接说说你想写的感觉：
+                    </p>
+                    <div className="wb-stack">
+                      {CHAT_PROMPTS.map(prompt => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => sendBrainstorm(prompt)}
+                          className="wb-btn-secondary wb-prompt-btn"
+                        >
+                          “{prompt}”
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {messages.map((m, idx) => (
+                  <div key={idx} className={`wb-chat-bubble ${m.role} ${m.role === 'user' ? 'wb-prewrap' : 'wb-normal-wrap'}`}>
+                    {m.role === 'assistant' ? (m.content ? <MarkdownText text={m.content} /> : <span className="muted">思考中…</span>) : m.content}
+                  </div>
+                ))}
+                {!busy && messages.length > 0 && pendingPrompt && (
+                  <ChoicePrompt
+                    prompt={pendingPrompt}
+                    disabled={Boolean(busy)}
+                    onSelect={value => void sendBrainstorm(value)}
+                    onRefresh={() => void sendBrainstorm('这几个选项不太满意，请再换 3 个更有记忆点的新方案供我选择')}
+                  />
+                )}
+              </div>
+              <form onSubmit={e => { e.preventDefault(); void sendBrainstorm(); }} className="wb-chat-form">
+                <input
+                  className="wb-input wb-flex-1"
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  placeholder="继续碰撞：换个更狠的书名 / 主角改成女扮男装 / 金手指代价改重一点…"
+                />
+                <button type="submit" className="wb-btn-primary" disabled={Boolean(busy) || !input.trim()}>
+                  发送
+                </button>
+              </form>
+            </section>
+
+            <section className="wb-card">
+              <div className="wb-title-md wb-mb-12">📋 实时结构化立项卡</div>
+              {!pitch ? (
+                <div className="muted wb-placeholder-box">
+                  在左侧发起对话后，AI 会自动在此实时整理并随会话一起保存：
+                  <div className="wb-mt-6 wb-title-sm">书名 · 题材 · 主角人设 · 时代背景 · 金手指 · 第一卷方向</div>
+                </div>
+              ) : (
+                <div className="wb-stack-md">
+                  <div>
+                    <label className="wb-label">书名</label>
+                    <input className="wb-input wb-title-sm" value={pitch.title} onChange={e => { setPitch({ ...pitch, title: e.target.value }); setPitchBibleMd(''); }} />
+                  </div>
+                  <div>
+                    <label className="wb-label">题材</label>
+                    <input className="wb-input" value={pitch.genre} onChange={e => { setPitch({ ...pitch, genre: e.target.value }); setPitchBibleMd(''); }} />
+                  </div>
+                  <div>
+                    <label className="wb-label">主角人设</label>
+                    <textarea className="wb-textarea" rows={2} value={pitch.protagonist} onChange={e => { setPitch({ ...pitch, protagonist: e.target.value }); setPitchBibleMd(''); }} />
+                  </div>
+                  <div>
+                    <label className="wb-label">时代背景与环境</label>
+                    <textarea className="wb-textarea" rows={2} value={pitch.setting} onChange={e => { setPitch({ ...pitch, setting: e.target.value }); setPitchBibleMd(''); }} />
+                  </div>
+                  <div>
+                    <label className="wb-label">金手指与代价</label>
+                    <textarea className="wb-textarea" rows={2} value={pitch.goldenFinger} onChange={e => { setPitch({ ...pitch, goldenFinger: e.target.value }); setPitchBibleMd(''); }} />
+                  </div>
+                  <div>
+                    <label className="wb-label">第一卷方向</label>
+                    <textarea className="wb-textarea" rows={2} value={pitch.coreConflict} onChange={e => setPitch({ ...pitch, coreConflict: e.target.value })} />
+                  </div>
+                  <button
+                    type="button"
+                    className="wb-btn-primary wb-w-full wb-mt-6"
+                    disabled={Boolean(busy) || !pitch.title.trim()}
+                    onClick={adoptPitch}
+                  >
+                    ✨ 采纳立项，进入「设定与大纲」 →
+                  </button>
+                </div>
+              )}
+            </section>
+          </div>
+        </>
       ) : (
         <form onSubmit={createManual} className="wb-card wb-container-sm">
           <div className="wb-mb-14">

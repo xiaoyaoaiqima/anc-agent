@@ -1,28 +1,105 @@
-import { tmpdir } from 'node:os';
-import { cpus } from 'node:os';
+import { tmpdir, cpus } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export const EMBEDDING_MODEL = 'Xenova/bge-small-zh-v1.5';
-export const EMBEDDING_SIZE = 512;
+export const EMBEDDING_SIZE = Number(process.env.EMBEDDING_DIMENSIONS || 512);
 // CPU-bound WASM inference: batches scale with cores, bounded for memory safety.
 export const EMBED_BATCH = Math.min(24, Math.max(8, cpus().length * 2));
+const API_BATCH = Number(process.env.EMBEDDING_API_BATCH || 10);
+
 let encoder;
+
+export function embeddingConfig() {
+  const dashscopeKey = process.env.DASHSCOPE_API_KEY?.trim();
+  const siliconflowKey = process.env.SILICONFLOW_API_KEY?.trim();
+  const explicitKey = process.env.EMBEDDING_API_KEY?.trim();
+  const apiKey = explicitKey || dashscopeKey || siliconflowKey || '';
+  if (!apiKey) {
+    return { mode: 'local', provider: 'huggingface', model: EMBEDDING_MODEL, dimensions: EMBEDDING_SIZE };
+  }
+  const isSiliconFlow = !dashscopeKey && Boolean(siliconflowKey) && !process.env.EMBEDDING_API_BASE;
+  const baseUrl = (
+    process.env.EMBEDDING_API_BASE
+    || (isSiliconFlow ? 'https://api.siliconflow.cn/v1' : 'https://dashscope.aliyuncs.com/compatible-mode/v1')
+  ).replace(/\/+$/, '');
+  const model = process.env.EMBEDDING_MODEL
+    || (isSiliconFlow ? 'BAAI/bge-m3' : 'text-embedding-v3');
+  const dimensions = Number(process.env.EMBEDDING_DIMENSIONS || (model === 'BAAI/bge-m3' ? 1024 : 512));
+  const supportsDimensions = model.startsWith('text-embedding-v3') || model.startsWith('text-embedding-3');
+  return {
+    mode: 'api',
+    provider: isSiliconFlow ? 'siliconflow' : 'dashscope',
+    baseUrl,
+    apiKey,
+    model,
+    dimensions,
+    supportsDimensions,
+  };
+}
+
+function l2Normalize(values) {
+  const out = new Float32Array(values.length);
+  let sumSq = 0;
+  for (let i = 0; i < values.length; i++) sumSq += values[i] * values[i];
+  const norm = Math.sqrt(sumSq) || 1;
+  for (let i = 0; i < values.length; i++) out[i] = values[i] / norm;
+  return out;
+}
+
+async function fetchEmbeddingBatch(cfg, input, attempt = 0) {
+  const body = {
+    model: cfg.model,
+    input,
+    encoding_format: 'float',
+    ...(cfg.supportsDimensions ? { dimensions: cfg.dimensions } : {}),
+  };
+  const res = await fetch(`${cfg.baseUrl}/embeddings`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${cfg.apiKey}`,
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+    await new Promise(r => setTimeout(r, 600 * (attempt + 1) ** 2));
+    return fetchEmbeddingBatch(cfg, input, attempt + 1);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !Array.isArray(data.data)) {
+    throw new Error(`Embedding API 失败 (${res.status}): ${data.error?.message || data.message || '未知错误'}`);
+  }
+  const sorted = [...data.data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  return sorted.map(item => l2Normalize(item.embedding));
+}
 
 async function loadEncoder() {
   const { env, pipeline } = await import('@huggingface/transformers');
-  // Vercel instances get a read-only bundle and a temporary /tmp, so each cold start fetches the model again.
   env.cacheDir = resolve(process.env.ANC_MODEL_CACHE || (process.env.VERCEL ? join(tmpdir(), 'anc-models') : '.data/models'));
   env.backends.onnx.logLevel = 'error';
   return pipeline('feature-extraction', EMBEDDING_MODEL, { dtype: 'q8', revision: '75c43b069aac4d136ba6bc1122f995fedcfd2781' });
 }
 
 export function prepareEmbeddings() {
+  const cfg = embeddingConfig();
+  if (cfg.mode === 'api') return Promise.resolve(cfg);
   if (!encoder) encoder = loadEncoder().catch(error => { encoder = undefined; throw error; });
   return encoder;
 }
 
 export async function embedTexts(texts, { query = false } = {}) {
   if (!texts.length) return [];
+  const cfg = embeddingConfig();
+  if (cfg.mode === 'api') {
+    const rows = [];
+    for (let start = 0; start < texts.length; start += API_BATCH) {
+      const batch = texts.slice(start, start + API_BATCH);
+      const vectors = await fetchEmbeddingBatch(cfg, batch);
+      rows.push(...vectors);
+    }
+    return rows;
+  }
   const extract = await prepareEmbeddings();
   const rows = [];
   for (let start = 0; start < texts.length; start += EMBED_BATCH) {

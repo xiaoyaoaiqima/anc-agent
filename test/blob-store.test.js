@@ -5,9 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createBlobStore, blobKey } from '../src/blob-store.js';
-import { createRag } from '../src/rag.js';
-import { createStore } from '../src/store.js';
-import { createApp } from '../src/app.js';
 import { createNovelLibrary, quantizeInt8 } from '../src/novel-library.js';
 
 const fakeEmbed = async texts => texts.map(text => {
@@ -111,82 +108,6 @@ test('blob store S3 mode sends commands and generates presigned URLs', async () 
   assert.match(signed.url, /X-Amz-Signature=/);
   assert.match(signed.url, /X-Amz-Expires=120/);
   assert.match(signed.url, /response-content-disposition=/);
-});
-
-test('brand PDF upload stores original in blob store and enforces workspace permission on /file', async t => {
-  const folder = await mkdtemp(join(tmpdir(), 'anc-rag-blob-'));
-  t.after(() => rm(folder, { recursive: true, force: true }));
-  const blobs = createBlobStore({ endpoint: '', dir: folder });
-  const store = createStore();
-  const rag = createRag(':memory:', { blobs });
-  const server = createApp({ store, rag, blobs }).listen(0);
-  await new Promise(resolve => server.once('listening', resolve));
-  t.after(async () => {
-    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    store.close();
-    rag.close();
-  });
-  const home = 'http://127.0.0.1:' + server.address().port;
-  function client() {
-    let cookie;
-    return async (path, method = 'GET', data) => {
-      const response = await fetch(home + '/api' + path, {
-        method,
-        headers: {
-          ...(cookie ? { Cookie: cookie } : {}),
-          ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
-        },
-        body: method === 'GET' ? undefined : JSON.stringify(data ?? {}),
-      });
-      const created = response.headers.get('set-cookie');
-      if (created) cookie = created.split(';')[0];
-      return response;
-    };
-  }
-
-  const owner = client();
-  const outsider = client();
-
-  // Seeded PDF (daily/daily-spec) is accessible to every workspace.
-  const seededMetaRes = await owner('/knowledge/documents/daily/daily-spec/file');
-  assert.equal(seededMetaRes.status, 200);
-  const seededMeta = await seededMetaRes.json();
-  assert.equal(seededMeta.mode, 'local');
-  assert.match(seededMeta.url, /\/api\/knowledge\/documents\/daily\/daily-spec\/file\?raw=1$/);
-
-  // Switch owner to admin and upload a workspace-scoped PDF.
-  await owner('/identity', 'POST', { id: 'admin' });
-  const pdfBytes = await readFile(new URL('../fixtures/daily-travel-update.pdf', import.meta.url));
-  const uploadRes = await owner('/knowledge/documents', 'POST', {
-    key: 'travel-guide',
-    title: '出行指南',
-    product: 'daily',
-    pdf: pdfBytes.toString('base64'),
-  });
-  assert.equal(uploadRes.status, 201);
-  const uploaded = await uploadRes.json();
-  assert.equal(uploaded.blobKey, blobKey(pdfBytes));
-
-  // Owner gets metadata and raw PDF bytes; download=1 sets attachment disposition.
-  const fileMetaRes = await owner('/knowledge/documents/daily/travel-guide/file?download=1');
-  assert.equal(fileMetaRes.status, 200);
-  const fileMeta = await fileMetaRes.json();
-  assert.equal(fileMeta.filename, '出行指南.pdf');
-  assert.match(fileMeta.url, /raw=1&download=1$/);
-
-  const rawRes = await owner('/knowledge/documents/daily/travel-guide/file?raw=1&download=1');
-  assert.equal(rawRes.status, 200);
-  assert.equal(rawRes.headers.get('content-type'), 'application/pdf');
-  assert.match(rawRes.headers.get('content-disposition'), /^attachment;/);
-  const downloaded = Buffer.from(await rawRes.arrayBuffer());
-  assert.deepEqual(downloaded, pdfBytes);
-
-  // Another workspace cannot access the uploaded PDF metadata or raw bytes.
-  assert.equal((await outsider('/knowledge/documents/daily/travel-guide/file')).status, 404);
-  assert.equal((await outsider('/knowledge/documents/daily/travel-guide/file?raw=1')).status, 404);
-
-  // Text-only seeded document has no original file.
-  assert.equal((await owner('/knowledge/documents/family/B-01/file')).status, 404);
 });
 
 test('novel library stores raw text in blob store without keeping raw_text column in SQLite', async t => {

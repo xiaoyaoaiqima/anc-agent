@@ -39,11 +39,7 @@ export function MarkdownText({ text }) {
     }
     const heading = /^(#{1,4})\s+(.+)$/.exec(line);
     if (heading) {
-      blocks.push(
-        <div key={blocks.length} className="wb-md-h">
-          {renderInline(heading[2])}
-        </div>,
-      );
+      blocks.push(<div key={blocks.length} className="wb-md-h">{renderInline(heading[2])}</div>);
       i++;
       continue;
     }
