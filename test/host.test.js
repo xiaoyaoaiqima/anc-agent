@@ -17,7 +17,7 @@ test('hostInfo reports the machine the app runs on', () => {
 
 test('ollama probe reports install, load and GPU placement per model', async t => {
   const model = 'qwen3.8:27b';
-  const weights = Math.round(16.5 * gb);
+  const weights = Math.round(2.5 * gb);
   const fetchImpl = async url => {
     if (url.endsWith('/api/tags')) {
       return { ok: true, json: async () => ({ models: [{ name: model, size: weights }, { name: 'llama3.2:latest', size: 2 * gb }] }) };
@@ -34,7 +34,7 @@ test('ollama probe reports install, load and GPU placement per model', async t =
   assert.equal(info.installed, true);
   assert.equal(info.loaded, true);
   assert.equal(info.onGpu, true);
-  assert.equal(info.loadedGB, 16.5);
+  assert.equal(info.loadedGB, 2.5);
   assert.equal(info.fits, true);
   assert.deepEqual(result.models.find(entry => entry.id === 'missing-model'),
     { id: 'missing-model', installed: false, loaded: false, onGpu: false, loadedGB: null, sizeGB: null, fits: true });
@@ -53,7 +53,7 @@ test('a model too large for RAM is flagged, and a dead Ollama degrades cleanly',
   const dead = await probeOllama(['qwen3.8:27b'], { fetchImpl: async () => { throw new Error('ECONNREFUSED'); } });
   assert.equal(dead.reachable, false);
   // The degraded entry keeps the last known weight size, so timeout scaling survives a dead daemon.
-  assert.deepEqual(dead.models, [{ id: 'qwen3.8:27b', installed: false, loaded: false, onGpu: false, loadedGB: null, sizeGB: 16.5, fits: true }]);
+  assert.deepEqual(dead.models, [{ id: 'qwen3.8:27b', installed: false, loaded: false, onGpu: false, loadedGB: null, sizeGB: 2.5, fits: true }]);
 });
 
 test('the novel timeout scales with model weight and the env var wins', () => {
