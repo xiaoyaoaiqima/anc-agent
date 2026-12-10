@@ -97,13 +97,13 @@ function cookie(req, key) {
   return req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + key + '=([^;]+)'))?.[1];
 }
 
-export function mountAuth(api, store, { publicOrigin } = {}) {
+export function mountAuth(api, store, { publicOrigin, allowHttpOrigin = process.env.ANC_ALLOW_HTTP_ORIGIN === '1' } = {}) {
   const canonical = publicOrigin ? new URL(publicOrigin) : null;
-  if (canonical && canonical.protocol !== 'https:') throw new Error('公网账号登录需要 HTTPS。');
+  if (canonical && canonical.protocol !== 'https:' && !allowHttpOrigin) throw new Error('公网账号登录需要 HTTPS。');
   const failures = createLimiter(loginWindow);
   const address = req => 'ip:' + req.ip;
   const blocked = (key, limit) => failures.take(key) >= limit;
-  const options = req => ({ httpOnly: true, sameSite: 'strict', secure: Boolean(canonical) || req.secure, path: '/' });
+  const options = req => ({ httpOnly: true, sameSite: 'strict', secure: (canonical ? canonical.protocol === 'https:' : false) || req.secure, path: '/' });
   const findToken = req => {
     const token = cookie(req, cookieName);
     return typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) ? tokenHash(token) : null;

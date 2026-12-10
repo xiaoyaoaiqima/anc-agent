@@ -54,7 +54,7 @@ export function AppProvider({ children }) {
   const boot = useCallback(async () => {
     const status = await apiJson('/auth/status').catch(() => ({ enabled: false }));
     setAuthStatus(status);
-    if (status.enabled && !status.authenticated) {
+    if (status.enabled && !status.username) {
       setAuthBlocked(true);
       setLoaded(true);
       return;
