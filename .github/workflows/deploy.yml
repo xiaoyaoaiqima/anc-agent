@@ -76,6 +76,7 @@ jobs:
             fi
 
             docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans
+            docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T nginx nginx -s reload || true
 
             # Verify /api/health (up to 45s)
             OK=0
@@ -92,6 +93,7 @@ jobs:
               if [ -n "$PREV_IMAGE" ]; then
                 sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$PREV_IMAGE|" .env.prod
                 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans
+            docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T nginx nginx -s reload || true
               fi
               exit 1
             fi
