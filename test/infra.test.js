@@ -59,3 +59,46 @@ test('GET /api/health reports service, postgres, redis, queue and embedding stat
   assert.ok(body.queue);
   assert.ok(body.embedding);
 });
+
+test('dashscope and siliconflow embedding API keys can be saved and cleared in DB via settings API', async t => {
+  const { randomBytes } = await import('node:crypto');
+  const { createVault } = await import('../src/security.js');
+  const store = createStore();
+  const server = createApp({
+    store,
+    auth: { vault: createVault(randomBytes(32)) },
+    validateCredential: async (_provider, model) => ({ model, checkedAt: Date.now() }),
+  }).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    store.close();
+  });
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  let cookie = '';
+  const req = async (path, method = 'GET', body) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: {
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+    });
+    const setCookie = res.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';')[0];
+    return { status: res.status, body: await res.json() };
+  };
+
+  assert.equal((await req('/auth/register', 'POST', { username: 'writer1', password: 'password123' })).status, 200);
+  const saved = await req('/models/credentials/dashscope', 'PUT', { apiKey: 'sk-dashscope-db-key-12345' });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.embedding.mode, 'api');
+  assert.equal(saved.body.embedding.provider, 'dashscope');
+  assert.equal(saved.body.embedding.model, 'text-embedding-v3');
+  assert.ok(saved.body.providerCredentials.find(c => c.provider === 'dashscope')?.updatedAt);
+
+  const cleared = await req('/models/credentials/dashscope', 'PUT', { apiKey: null });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.providerCredentials.find(c => c.provider === 'dashscope')?.updatedAt, null);
+});

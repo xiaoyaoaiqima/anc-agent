@@ -12,7 +12,7 @@ import { actors } from './seed.js';
 import { AppError, createStore } from './store.js';
 import { createWritingStore } from './writing/store.js';
 import { createWritingPipeline } from './writing/pipeline.js';
-import { embeddingConfig } from './embedding.js';
+import { embeddingConfig, validateEmbeddingCredential } from './embedding.js';
 import { checkPgHealth } from './infra/pg.js';
 import { checkRedisHealth } from './infra/redis.js';
 import { getQueueMetrics } from './infra/queue.js';
@@ -101,8 +101,22 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
   });
   const turnsFor = req => store.turns(req.workspace, req.actor.id);
   const belongsTo = (turn, project) => project === 'novel' ? turn.product === 'novel' : turn.product !== 'novel';
-  const providers = ['deepseek', 'openai'];
+  const providers = ['deepseek', 'openai', 'dashscope', 'siliconflow'];
+  const embeddingProviders = new Set(['dashscope', 'siliconflow']);
   const userProviders = req => auth ? new Map(store.credentialStatus(req.workspace).map(row => [row.provider, row])) : new Map();
+  const embeddingOverride = req => {
+    if (!auth) return null;
+    for (const provider of ['dashscope', 'siliconflow']) {
+      const secret = store.credential(req.workspace, provider);
+      if (!secret) continue;
+      try {
+        return { provider, apiKey: auth.vault.open(req.workspace, provider, secret) };
+      } catch {
+        // fall through to next provider or env
+      }
+    }
+    return null;
+  };
   const getProject = (req, id) => {
     if (!Object.hasOwn(models.projects, id)) throw new AppError(404, '找不到项目。');
     const configured = userProviders(req);
@@ -154,10 +168,18 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
       account: req.user ? { username: req.user.username, isAdmin: req.user.role === 'admin' } : null,
       providerCredentials: auth ? providers.map(provider => {
         const details = userProviders(req).get(provider);
-        const serverConfigured = Object.values(models.projects).some(project => project.models.some(model => model.provider === provider && model.available));
+        const serverConfigured = provider === 'dashscope'
+          ? Boolean(process.env.DASHSCOPE_API_KEY?.trim())
+          : provider === 'siliconflow'
+            ? Boolean(process.env.SILICONFLOW_API_KEY?.trim())
+            : Object.values(models.projects).some(project => project.models.some(model => model.provider === provider && model.available));
         return { provider, updatedAt: details?.updatedAt ?? null, validatedAt: details?.validatedAt ?? null,
           validatedModel: details?.validatedModel ?? null, serverConfigured };
       }) : [],
+      embedding: (() => {
+        const cfg = embeddingConfig(embeddingOverride(req));
+        return { mode: cfg.mode, provider: cfg.provider, model: cfg.model, dimensions: cfg.dimensions };
+      })(),
       skills: store.listSkills(req.workspace, req.actor.id, Boolean(req.user)),
       publishedSkills: publicSkillList(req),
       publicationRequests: req.user ? store.publicationRequests(req.workspace, req.actor.id) : [],
@@ -242,11 +264,18 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
   }
   const modelForCheck = provider => {
     if (!providers.includes(provider)) throw new AppError(404, '不支持这个模型提供商。');
+    if (provider === 'dashscope') return 'text-embedding-v3';
+    if (provider === 'siliconflow') return 'BAAI/bge-m3';
     const candidates = store.catalogModels('brand').filter(model => model.provider === provider);
     const model = candidates.find(option => option.id === 'deepseek-flash') ?? candidates[0];
     if (!model) throw new AppError(503, '没有可用的校验模型。');
     return model.id;
   };
+  const checkCredential = (provider, model, key) => (
+    embeddingProviders.has(provider) && validateCredential === validateModelCredential
+      ? validateEmbeddingCredential(provider, key)
+      : validateCredential(provider, model, key)
+  );
   const readKey = value => {
     if (typeof value !== 'string' || !/^[!-~]{8,512}$/.test(value.trim())) {
       throw new AppError(400, '请输入有效的 API Key，不要包含空格。');
@@ -260,12 +289,12 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
       const model = modelForCheck(provider);
       const supplied = req.body?.apiKey;
       if (supplied !== undefined) {
-        return res.json(await validateCredential(provider, model, readKey(supplied)));
+        return res.json(await checkCredential(provider, model, readKey(supplied)));
       }
       const encrypted = store.credential(req.workspace, provider);
       if (!encrypted) throw new AppError(404, '还没有保存这个提供商的 API Key。');
       const key = providerKey(req, { provider, cloud: true });
-      const verification = await validateCredential(provider, model, key);
+      const verification = await checkCredential(provider, model, key);
       store.markCredentialVerified(req.workspace, provider, encrypted, verification);
       return res.json(verification);
     });
@@ -278,7 +307,7 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
         limitChecks(req.workspace);
         const key = readKey(apiKey);
         const previous = store.credential(req.workspace, provider);
-        const verification = await validateCredential(provider, model, key);
+        const verification = await checkCredential(provider, model, key);
         const encrypted = auth.vault.seal(req.workspace, provider, key);
         store.saveCredential(req.workspace, provider, encrypted, previous, verification);
       }

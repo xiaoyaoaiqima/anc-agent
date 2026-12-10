@@ -1,5 +1,6 @@
 import { tmpdir, cpus } from 'node:os';
 import { join, resolve } from 'node:path';
+import { AppError } from './store.js';
 
 export const EMBEDDING_MODEL = 'Xenova/bge-small-zh-v1.5';
 export const EMBEDDING_SIZE = Number(process.env.EMBEDDING_DIMENSIONS || 512);
@@ -9,7 +10,26 @@ const API_BATCH = Number(process.env.EMBEDDING_API_BATCH || 10);
 
 let encoder;
 
-export function embeddingConfig() {
+export function embeddingConfig(override = null) {
+  if (override?.apiKey) {
+    const isSiliconFlow = override.provider === 'siliconflow';
+    const baseUrl = (
+      override.baseUrl
+      || (isSiliconFlow ? 'https://api.siliconflow.cn/v1' : 'https://dashscope.aliyuncs.com/compatible-mode/v1')
+    ).replace(/\/+$/, '');
+    const model = override.model || (isSiliconFlow ? 'BAAI/bge-m3' : 'text-embedding-v3');
+    const dimensions = Number(override.dimensions || (model === 'BAAI/bge-m3' ? 1024 : 512));
+    const supportsDimensions = model.startsWith('text-embedding-v3') || model.startsWith('text-embedding-3');
+    return {
+      mode: 'api',
+      provider: isSiliconFlow ? 'siliconflow' : 'dashscope',
+      baseUrl,
+      apiKey: override.apiKey,
+      model,
+      dimensions,
+      supportsDimensions,
+    };
+  }
   const dashscopeKey = process.env.DASHSCOPE_API_KEY?.trim();
   const siliconflowKey = process.env.SILICONFLOW_API_KEY?.trim();
   const explicitKey = process.env.EMBEDDING_API_KEY?.trim();
@@ -88,9 +108,36 @@ export function prepareEmbeddings() {
   return encoder;
 }
 
-export async function embedTexts(texts, { query = false } = {}) {
+export async function validateEmbeddingCredential(provider, apiKey) {
+  const cfg = embeddingConfig({ provider, apiKey });
+  try {
+    const vectors = await fetchEmbeddingBatch(cfg, ['OK']);
+    if (!vectors.length || !vectors[0]?.length) {
+      throw new AppError(502, 'Embedding 接口未返回有效向量，请稍后重试。');
+    }
+    return { model: cfg.model, checkedAt: Date.now() };
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    const msg = String(err?.message || '');
+    if (/401|invalid[_ ]api[_ ]key|unauthorized|authentication/i.test(msg)) {
+      throw new AppError(422, '提供商拒绝了这个 API Key，请检查后重试。');
+    }
+    if (/402|insufficient|quota|balance|arrears/i.test(msg)) {
+      throw new AppError(422, '账户余额或额度不足，未能完成校验。');
+    }
+    if (/429|rate[_ ]limit/i.test(msg)) {
+      throw new AppError(429, '提供商限流，请稍后重试。');
+    }
+    if (/timeout|aborted/i.test(msg)) {
+      throw new AppError(504, 'Embedding 校验超时，请稍后重试。');
+    }
+    throw new AppError(502, '无法连接 Embedding 提供商，请检查 Key 或稍后重试。');
+  }
+}
+
+export async function embedTexts(texts, { query = false, embeddingOverride = null } = {}) {
   if (!texts.length) return [];
-  const cfg = embeddingConfig();
+  const cfg = embeddingConfig(embeddingOverride);
   if (cfg.mode === 'api') {
     const rows = [];
     for (let start = 0; start < texts.length; start += API_BATCH) {

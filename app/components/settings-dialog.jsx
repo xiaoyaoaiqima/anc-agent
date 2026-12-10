@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { apiJson } from '../lib/api';
 import { useApp } from '../lib/app-context';
 
-const providerNames = { deepseek: 'DeepSeek', openai: 'OpenAI' };
+const providerNames = {
+  deepseek: 'DeepSeek（对话 / 写作）',
+  openai: 'OpenAI（对话 / 写作）',
+  dashscope: '阿里云百炼（Embedding · text-embedding-v3）',
+  siliconflow: '硅基流动（免费 Embedding · BAAI/bge-m3）',
+};
 
 export function SettingsDialog({ open, onClose }) {
   const dialogRef = useRef(null);
@@ -12,7 +17,7 @@ export function SettingsDialog({ open, onClose }) {
   const [section, setSection] = useState('models');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [keyInputs, setKeyInputs] = useState({ deepseek: '', openai: '' });
+  const [keyInputs, setKeyInputs] = useState({ deepseek: '', openai: '', dashscope: '', siliconflow: '' });
   const [adminData, setAdminData] = useState(null);
 
   const account = appState?.account;
@@ -274,13 +279,26 @@ export function SettingsDialog({ open, onClose }) {
 
           {section === 'credentials' && hasCredentials && (
             <section className="settings-pane">
+              {appState?.embedding && (
+                <div className="card wb-mb-12">
+                  <div className="wb-row-between">
+                    <strong>当前生效的向量引擎（Embedding）</strong>
+                    <span className="chip">
+                      {appState.embedding.mode === 'api' ? '云端 API' : '本地模式'}
+                    </span>
+                  </div>
+                  <p className="muted wb-text-xs wb-mt-4">
+                    {appState.embedding.provider} · {appState.embedding.model}（{appState.embedding.dimensions} 维）
+                  </p>
+                </div>
+              )}
               <div className="cards">
                 {credentials.map(item => (
                   <article key={item.provider} className="card">
                     <div className="wb-row-between wb-mb-8">
                       <strong>{providerNames[item.provider] ?? item.provider}</strong>
                       <span className="chip">
-                        {item.updatedAt ? '已保存个人 Key' : item.serverConfigured ? '使用服务端 Key' : '未配置'}
+                        {item.updatedAt ? '已加密存入数据库' : item.serverConfigured ? '使用服务端 Key' : '未配置'}
                       </span>
                     </div>
                     <div className="wb-row">
