@@ -4,8 +4,8 @@ import { AppProvider } from './lib/app-context';
 import { AppShell } from './components/app-shell';
 
 export const metadata = {
-  title: '墨枢 · Novel Studio',
-  description: '专为长篇小说打造的结构化 AI 创作工作台',
+  title: '小墨 · 长篇小说创作工作台',
+  description: '小墨 — 专为长篇小说打造的结构化 AI 创作工作台',
   icons: 'data:,',
 };
 

@@ -25,8 +25,8 @@ export function AppShell({ children }) {
       <div className="wb-shell">
         <header className="top">
           <div className="brand">
-            <span className="mark" aria-hidden="true" />
-            <span>墨枢 · Novel Studio</span>
+            <span className="mark" aria-hidden="true">墨</span>
+            <span>小墨</span>
           </div>
         </header>
         <div className="wb-empty-state">正在加载创作工作台…</div>
@@ -42,9 +42,9 @@ export function AppShell({ children }) {
     <div className="wb-shell">
       <header className="top">
         <div className="brand">
-          <span className="mark" aria-hidden="true" />
+          <span className="mark" aria-hidden="true">墨</span>
           <Link href="/novel/ideation" className="wb-brand-link">
-            墨枢 · Novel Studio
+            小墨
           </Link>
         </div>
 

@@ -34,7 +34,7 @@ export function AccountGate() {
   return (
     <section className="account-gate">
       <div className="account-card">
-        <div className="brand"><span className="mark">A</span>ANC Agent</div>
+        <div className="brand"><span className="mark">墨</span>小墨</div>
         <h1>{registering ? '注册账号' : '登录'}</h1>
         <form onSubmit={handleSubmit}>
           <label>
