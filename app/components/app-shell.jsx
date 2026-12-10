@@ -20,6 +20,29 @@ export function AppShell({ children }) {
   } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const isPublicAbout = pathname === '/about';
+
+  if (isPublicAbout && (!loaded || authBlocked)) {
+    return (
+      <div className="wb-shell">
+        <header className="top">
+          <div className="brand">
+            <span className="mark" aria-hidden="true">墨</span>
+            <Link href="/about" className="wb-brand-link">小墨</Link>
+          </div>
+          <div className="tools">
+            <Link href="/novel/ideation" className="button secondary">
+              登录 / 进入工作台
+            </Link>
+          </div>
+        </header>
+        <div className="wb-content wb-public-content">
+          {children}
+        </div>
+      </div>
+    );
+  }
+
   if (!loaded) {
     return (
       <div className="wb-shell">
@@ -112,6 +135,9 @@ export function AppShell({ children }) {
           </section>
 
           <div className="rail-footer">
+            <Link href="/about" className={`nav${pathname === '/about' ? ' active' : ''}`}>
+              📘 架构与更新
+            </Link>
             <button type="button" className="nav" onClick={() => setSettingsOpen(true)}>
               ⚙ 设置
             </button>

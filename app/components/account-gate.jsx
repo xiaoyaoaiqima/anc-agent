@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { apiJson } from '../lib/api';
 import { useApp } from '../lib/app-context';
 
@@ -75,6 +76,9 @@ export function AccountGate() {
         <button type="button" className="quiet" onClick={() => { setRegistering(r => !r); setMessage(''); }}>
           {registering ? '已有账号？去登录' : '注册账号'}
         </button>
+        <Link href="/about" className="wb-gate-about-link">
+          了解「小墨」的架构设计与更新日志 →
+        </Link>
       </div>
     </section>
   );

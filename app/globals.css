@@ -1652,3 +1652,198 @@ dialog::backdrop {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Public About / Architecture & Changelog Page */
+.wb-public-content {
+  width: 100%;
+  min-height: calc(100vh - var(--top-height));
+  overflow-y: auto;
+}
+.wb-gate-about-link {
+  display: block;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 13px;
+  color: var(--green);
+  text-decoration: none;
+  font-weight: 500;
+}
+.wb-gate-about-link:hover {
+  text-decoration: underline;
+}
+.wb-about-page {
+  max-width: 1080px;
+}
+.wb-about-tabs {
+  display: flex;
+  gap: 8px;
+}
+.wb-health-bar {
+  background: #f5f8f2;
+  border-color: #c7d6c0;
+}
+.wb-chip-ok {
+  background: var(--green);
+  color: #fff;
+  border-color: var(--green);
+}
+.wb-section-h2 {
+  margin: 0 0 10px;
+  font-size: 16.5px;
+  color: var(--ink);
+}
+.wb-about-lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--ink);
+}
+.wb-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+.wb-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wb-metric-val {
+  font-size: 24px;
+  font-weight: 750;
+  color: var(--green);
+  letter-spacing: -0.02em;
+}
+.wb-metric-label {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.wb-table-wrap {
+  overflow-x: auto;
+}
+.wb-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.wb-compare-table th,
+.wb-compare-table td {
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+.wb-compare-table thead th {
+  background: #f3f6ef;
+  font-weight: 700;
+  color: var(--ink);
+}
+.wb-td-dim {
+  font-weight: 650;
+  white-space: nowrap;
+  background: #fafbf7;
+  width: 110px;
+}
+.wb-col-highlight {
+  background: #edf3e8;
+  color: #1c3a2c;
+}
+.wb-diagram-box {
+  background: #fafbf7;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  overflow-x: auto;
+}
+.wb-svg-diagram {
+  width: 100%;
+  min-width: 680px;
+  height: auto;
+  display: block;
+}
+.wb-pipeline-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wb-pipe-node {
+  flex: 1 1 140px;
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.wb-pipe-node-ok {
+  border-color: var(--green);
+  background: var(--soft);
+}
+.wb-pipe-step {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--green);
+  margin-bottom: 4px;
+}
+.wb-pipe-arrow {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  font-weight: 700;
+}
+.wb-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wb-timeline-item {
+  border-left: 3px solid var(--green);
+}
+.wb-ver-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--green);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.wb-timeline-title {
+  margin: 0;
+  font-size: 15.5px;
+}
+.wb-why-box {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #f5f7f1;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.wb-change-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--ink);
+}
+.button.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  padding: 8px 14px;
+  border-radius: 7px;
+  background: var(--green);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.button.primary:hover {
+  opacity: 0.92;
+}
