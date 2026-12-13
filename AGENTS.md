@@ -18,6 +18,7 @@
 
 ## 边界
 
+- 首次克隆后执行 `git config --local core.hooksPath .githooks`，启用提交前检查
 - 提交前 `npm test` 必须通过，不许 `--no-verify`
 - 不提交：`.env*`（`.env.example`、`.env.prod.example` 除外）、`.data/`、`*.sqlite*`
 - 不擅自加依赖；`devDependencies` 为空是刻意的

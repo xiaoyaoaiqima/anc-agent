@@ -1,0 +1,32 @@
+#!/bin/sh
+# pre-commit：只检查本次提交涉及的 js/jsx，并跑测试。
+# 原则：不自动修复、不自动 git add、不跑 build、不做网络请求。
+
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+STAGED=$(git diff --cached --name-only --diff-filter=ACMR -- '*.js' '*.jsx' '*.mjs' '*.cjs')
+
+if [ -z "$STAGED" ]; then
+  echo "[pre-commit] 无 js/jsx 改动，跳过"
+  exit 0
+fi
+
+echo "[pre-commit] 本次提交涉及："
+echo "$STAGED" | sed 's/^/  /'
+
+if [ ! -d node_modules ]; then
+  echo "[pre-commit] 缺少 node_modules，先执行 npm ci"
+  exit 1
+fi
+
+echo "[pre-commit] 运行 npm test …"
+if npm test; then
+  echo "[pre-commit] 通过"
+  exit 0
+fi
+
+echo ""
+echo "[pre-commit] 测试失败，提交已中止。"
+echo "[pre-commit] 修好后重新 git add 再提交；不要用 --no-verify 绕过。"
+exit 1
