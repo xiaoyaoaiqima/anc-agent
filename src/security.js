@@ -97,6 +97,10 @@ function cookie(req, key) {
   return req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + key + '=([^;]+)'))?.[1];
 }
 
+export function allowGuestAccess(env = process.env) {
+  return env.NODE_ENV !== 'production' && env.ANC_REQUIRE_LOGIN !== '1';
+}
+
 export function mountAuth(api, store, { publicOrigin, allowHttpOrigin = process.env.ANC_ALLOW_HTTP_ORIGIN === '1', allowGuest = false } = {}) {
   const canonical = publicOrigin ? new URL(publicOrigin) : null;
   if (canonical && canonical.protocol !== 'https:' && !allowHttpOrigin) throw new Error('公网账号登录需要 HTTPS。');

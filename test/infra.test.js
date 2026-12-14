@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { embeddingConfig } from '../src/embedding.js';
 import { createApp } from '../src/app.js';
+import { allowGuestAccess } from '../src/security.js';
 import { createStore } from '../src/store.js';
 
 test('embeddingConfig switches cleanly between local, DashScope (Bailian), and SiliconFlow', () => {
@@ -101,6 +102,13 @@ test('dashscope and siliconflow embedding API keys can be saved and cleared in D
   const cleared = await req('/models/credentials/dashscope', 'PUT', { apiKey: null });
   assert.equal(cleared.status, 200);
   assert.equal(cleared.body.providerCredentials.find(c => c.provider === 'dashscope')?.updatedAt, null);
+});
+
+test('production requires login while local guest mode can be disabled', () => {
+  assert.equal(allowGuestAccess({ NODE_ENV: 'production' }), false);
+  assert.equal(allowGuestAccess({ NODE_ENV: 'production', ANC_REQUIRE_LOGIN: '0' }), false);
+  assert.equal(allowGuestAccess({}), true);
+  assert.equal(allowGuestAccess({ ANC_REQUIRE_LOGIN: '1' }), false);
 });
 
 test('allowGuest mode lets visitors enter workspace and call models while gating personal API keys', async t => {

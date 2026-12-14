@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import next from 'next';
-import { createVault, loadMasterKey } from './src/security.js';
+import { allowGuestAccess, createVault, loadMasterKey } from './src/security.js';
 import { createBlobStore } from './src/blob-store.js';
 import { createApp } from './src/app.js';
 import { createNovelAgent } from './src/novel.js';
@@ -33,7 +33,7 @@ const keyPath = process.env.ANC_CREDENTIAL_KEY_FILE || (
   process.env.ANC_DB && process.env.ANC_DB !== ':memory:' ? process.env.ANC_DB + '.credential-key' : '.data/anc-credential.key'
 );
 const auth = { publicOrigin: process.env.ANC_PUBLIC_ORIGIN,
-  allowGuest: process.env.ANC_REQUIRE_LOGIN !== '1',
+  allowGuest: allowGuestAccess(),
   vault: createVault(loadMasterKey(keyPath, process.env.ANC_CREDENTIAL_MASTER_KEY)) };
 const api = createApp({ novel, novelLibrary, blobs, localModels, auth });
 const frontend = next({ dev: process.env.NODE_ENV !== 'production', hostname: host, port });
