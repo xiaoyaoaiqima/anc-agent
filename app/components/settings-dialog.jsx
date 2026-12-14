@@ -11,10 +11,10 @@ const providerNames = {
   siliconflow: '硅基流动（免费 Embedding · BAAI/bge-m3）',
 };
 
-export function SettingsDialog({ open, onClose }) {
+export function SettingsDialog({ open, onClose, initialSection = 'models' }) {
   const dialogRef = useRef(null);
-  const { appState, refreshState, allModels, selectedModel, setSelectedModel } = useApp();
-  const [section, setSection] = useState('models');
+  const { appState, refreshState, allModels, selectedModel, setSelectedModel, setLoginOpen } = useApp();
+  const [section, setSection] = useState(initialSection);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [keyInputs, setKeyInputs] = useState({ deepseek: '', openai: '', dashscope: '', siliconflow: '' });
@@ -28,6 +28,7 @@ export function SettingsDialog({ open, onClose }) {
     if (!el) return;
     if (open && !el.open) {
       setNotice('');
+      setSection(initialSection || 'models');
       el.showModal();
       void refreshState();
       if (isAdmin) {
@@ -365,6 +366,22 @@ export function SettingsDialog({ open, onClose }) {
                   <div className="account-tools wb-mb-12">
                     <strong>{account.username}{account.isAdmin ? '（管理员）' : ''}</strong>
                     <button type="button" className="secondary" onClick={handleLogout}>退出登录</button>
+                  </div>
+                ) : appState?.guest ? (
+                  <div className="wb-mb-12">
+                    <div className="account-tools wb-mb-8">
+                      <strong>游客试用模式</strong>
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => { onClose(); setLoginOpen(true); }}
+                      >
+                        登录 / 注册账号
+                      </button>
+                    </div>
+                    <p className="muted wb-text-sm">
+                      当前作品暂存在浏览器工作区；注册或登录后可永久保存作品，并在「API Key」中配置自己的模型密钥。
+                    </p>
                   </div>
                 ) : (
                   <div className="wb-mb-12">

@@ -97,7 +97,7 @@ function cookie(req, key) {
   return req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + key + '=([^;]+)'))?.[1];
 }
 
-export function mountAuth(api, store, { publicOrigin, allowHttpOrigin = process.env.ANC_ALLOW_HTTP_ORIGIN === '1' } = {}) {
+export function mountAuth(api, store, { publicOrigin, allowHttpOrigin = process.env.ANC_ALLOW_HTTP_ORIGIN === '1', allowGuest = false } = {}) {
   const canonical = publicOrigin ? new URL(publicOrigin) : null;
   if (canonical && canonical.protocol !== 'https:' && !allowHttpOrigin) throw new Error('公网账号登录需要 HTTPS。');
   const failures = createLimiter(loginWindow);
@@ -156,7 +156,7 @@ export function mountAuth(api, store, { publicOrigin, allowHttpOrigin = process.
     res.json({ username: null });
   });
   api.use((req, _res, next) => {
-    if (!req.user) throw new AppError(401, '请先登录。');
+    if (!req.user && !allowGuest) throw new AppError(401, '请先登录。');
     next();
   });
 }

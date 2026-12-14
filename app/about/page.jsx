@@ -103,7 +103,7 @@ export default function AboutPage() {
           className={`wb-pill${tab === 'arch' ? ' active' : ''}`}
           onClick={() => setTab('arch')}
         >
-          🏗 架构与背景
+          📘 系统说明
         </button>
         <button
           type="button"

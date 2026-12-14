@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createNovelLibrary, parseChapters, splitBody, PASSAGE_ID_OFFSET } from '../src/novel-library.js';
+import { createNovelLibrary, decodeNovelText, parseChapters, splitBody, PASSAGE_ID_OFFSET } from '../src/novel-library.js';
 import { createNovelAgent, parseJsonResponse, resolveCatalogScope } from '../src/novel.js';
 import { createApp } from '../src/app.js';
 import { createStore } from '../src/store.js';
@@ -327,4 +327,17 @@ test('novel work routes scope to the workspace and stream import status', async 
   assert.deepEqual(auto.body.novel.books.map(book => book.title), ['凡人修仙传', '玄鉴仙族']);
   const builtinPin = await mine('/projects/novel/sessions/main/documents', 'PATCH', { documents: ['builtin'] });
   assert.deepEqual(builtinPin.body.projects.novel.sessions.find(session => session.id === 'main').documents, ['builtin']);
+});
+
+test('decodeNovelText：UTF-8 去 BOM，GBK 回退', () => {
+  assert.deepEqual(decodeNovelText(Buffer.from('\uFEFF第一章 起', 'utf8')), { text: '第一章 起', charset: 'UTF-8' });
+  // GBK 字节：第一章 = B5DA D2BB D5C2，测试 = B2E2 CAD4；按 UTF-8 解码必然出替换字符。
+  const gbk = Buffer.from([0xb5, 0xda, 0xd2, 0xbb, 0xd5, 0xc2, 0x20, 0xb2, 0xe2, 0xca, 0xd4]);
+  assert.deepEqual(decodeNovelText(gbk), { text: '第一章 测试', charset: 'GB18030' });
+});
+
+test('「第一回合」不算章节标题，无分隔符的「第X章」仍识别', () => {
+  const chapters = parseChapters(['第一章 起', '正文一。', '第一回合交手，两人势均力敌。', '第1746章三魂归位！', '正文二。'].join('\n'));
+  assert.deepEqual(chapters.map(chapter => chapter.label), ['第一章', '第1746章']);
+  assert.equal(chapters[1].title, '三魂归位！');
 });

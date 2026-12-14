@@ -9,10 +9,21 @@ import { AppError } from './store.js';
 
 // Bumped whenever chapter recognition or passage splitting changes, so older
 // ready versions are never silently reused for a differently parsed re-upload.
-const PARSE_VERSION = 2;
+const PARSE_VERSION = 3;
 // Library evidence ids start above every plausible legacy passage id, so the
 // N<digits> citation space never collides between the two databases.
 export const PASSAGE_ID_OFFSET = 10_000_000;
+
+// 中文 TXT 多为 GBK/GB18030：先按 UTF-8 解码，出现替换字符再回退到 GB18030。
+// 单本导入和目录批量导入共用这一处，两条路径的编码判断必须一致。
+export function decodeNovelText(bytes) {
+  const strip = value => value.replace(/^\uFEFF/, '');
+  const text = bytes.toString('utf8');
+  if (!text.includes('\uFFFD')) return { text: strip(text), charset: 'UTF-8' };
+  const decoded = new TextDecoder('gb18030').decode(bytes);
+  if (decoded.includes('\uFFFD')) throw new AppError(422, '无法识别文件编码，请先另存为 UTF-8。');
+  return { text: strip(decoded), charset: 'GB18030' };
+}
 
 // Symmetric per-vector absmax quantization to signed int8 (-127..127).
 // Cosine distance is scale-invariant, so no separate scale factor is needed.
@@ -36,7 +47,11 @@ const passagesPerChapter = 2;
 const chaptersPerDocument = 3;
 const passageSize = 340;
 // Web-novel conventions plus the heading style this parser accepts.
-const headingPattern = /^(第\s*([0-9零一二三四五六七八九十百千两]+)\s*[章回节])\s*(.*)$/;
+// 「章」后面允许紧接标题文字：「第1746章三魂归位！」是常见排版。
+const headingPattern = /^(第\s*([0-9零一二三四五六七八九十百千两]+)\s*章)\s*(.*)$/;
+// 「回」「节」必须带分隔符或整行只有编号：正文里「第一回合交手」「第一节车厢」会被
+// 「第X回/节」误吃，而网文的回目标题不会这么排。
+const stanzaHeading = /^(第\s*([0-9零一二三四五六七八九十百千两]+)\s*[回节])(?:[\s：:、．.·\-－—~～（(]+(.*)|)$/;
 const specialHeadings = /^(序章|楔子|前言|后记|尾声|终章|番外(?:之?\S*)?)(?:[\s：:－-]*(.*))?$/;
 // 「序 仙佛大战」这类只有「序」加标题的写法，要有分隔符才认，避免把「序幕拉开」当标题。
 const prologueHeading = /^序[\s　：:－-]+(\S.*)$/;
@@ -107,6 +122,11 @@ export function parseChapters(text) {
     const standard = headingPattern.exec(line);
     if (standard) {
       headings.push({ index, label: standard[1], title: standard[3] || standard[1], number: chineseNumber(standard[2]) });
+      continue;
+    }
+    const stanza = stanzaHeading.exec(line);
+    if (stanza) {
+      headings.push({ index, label: stanza[1], title: stanza[3] || stanza[1], number: chineseNumber(stanza[2]) });
       continue;
     }
     const special = specialHeadings.exec(line);

@@ -33,6 +33,7 @@ const keyPath = process.env.ANC_CREDENTIAL_KEY_FILE || (
   process.env.ANC_DB && process.env.ANC_DB !== ':memory:' ? process.env.ANC_DB + '.credential-key' : '.data/anc-credential.key'
 );
 const auth = { publicOrigin: process.env.ANC_PUBLIC_ORIGIN,
+  allowGuest: process.env.ANC_REQUIRE_LOGIN !== '1',
   vault: createVault(loadMasterKey(keyPath, process.env.ANC_CREDENTIAL_MASTER_KEY)) };
 const api = createApp({ novel, novelLibrary, blobs, localModels, auth });
 const frontend = next({ dev: process.env.NODE_ENV !== 'production', hostname: host, port });

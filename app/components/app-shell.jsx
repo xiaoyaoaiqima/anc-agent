@@ -12,13 +12,23 @@ export function AppShell({ children }) {
   const pathname = usePathname() || '/novel/ideation';
   const {
     loaded,
+    authStatus,
     authBlocked,
+    loginOpen,
+    setLoginOpen,
+    appState,
     models,
     selectedModel,
     setSelectedModel,
     works,
   } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState('models');
+
+  function openSettings(section = 'models') {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  }
 
   const isPublicAbout = pathname === '/about';
 
@@ -32,7 +42,7 @@ export function AppShell({ children }) {
           </div>
           <div className="tools">
             <Link href="/novel/ideation" className="button secondary">
-              登录 / 进入工作台
+              进入创作工作台
             </Link>
           </div>
         </header>
@@ -61,6 +71,9 @@ export function AppShell({ children }) {
     return <AccountGate />;
   }
 
+  const account = appState?.account;
+  const authEnabled = Boolean(authStatus?.enabled || appState?.guest || account);
+
   return (
     <div className="wb-shell">
       <header className="top">
@@ -77,6 +90,35 @@ export function AppShell({ children }) {
             value={selectedModel}
             onChange={key => { void setSelectedModel(key); }}
           />
+          {authEnabled && (
+            account ? (
+              <button
+                type="button"
+                className="wb-user-pill"
+                title="查看账号信息与退出登录"
+                onClick={() => openSettings('account')}
+              >
+                <span className="wb-user-avatar" aria-hidden="true">
+                  {account.username.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="wb-user-name">{account.username}</span>
+                {account.isAdmin && <span className="wb-role-tag">管理员</span>}
+              </button>
+            ) : (
+              <div className="wb-row">
+                <span className="wb-guest-badge" title="游客工作区：作品暂存于当前浏览器">
+                  游客模式
+                </span>
+                <button
+                  type="button"
+                  className="secondary wb-login-btn"
+                  onClick={() => setLoginOpen(true)}
+                >
+                  登录 / 注册
+                </button>
+              </div>
+            )
+          )}
         </div>
       </header>
 
@@ -138,7 +180,7 @@ export function AppShell({ children }) {
             <Link href="/about" className={`nav${pathname === '/about' ? ' active' : ''}`}>
               📘 架构与更新
             </Link>
-            <button type="button" className="nav" onClick={() => setSettingsOpen(true)}>
+            <button type="button" className="nav" onClick={() => openSettings('models')}>
               ⚙ 设置
             </button>
           </div>
@@ -149,7 +191,17 @@ export function AppShell({ children }) {
         </div>
       </div>
 
-      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsDialog
+        open={settingsOpen}
+        initialSection={settingsSection}
+        onClose={() => setSettingsOpen(false)}
+      />
+
+      {loginOpen && (
+        <div className="wb-modal-backdrop" onClick={() => setLoginOpen(false)}>
+          <AccountGate onClose={() => setLoginOpen(false)} />
+        </div>
+      )}
     </div>
   );
 }

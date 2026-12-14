@@ -89,7 +89,7 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
   if (auth) mountAuth(api, store, auth);
   else api.get('/auth/status', (_req, res) => res.json({ enabled: false }));
   api.use((req, res, next) => {
-    if (auth) req.workspace = req.user.workspace;
+    if (auth && req.user) req.workspace = req.user.workspace;
     else {
       const cookie = req.headers.cookie?.match(/(?:^|;\s*)anc_ws=([^;]+)/)?.[1];
       req.workspace = store.ensureWorkspace(cookie);
@@ -166,7 +166,8 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
       actor: req.actor, actors: req.user ? [req.actor] : Object.values(actors), mode: model.mode, model, projects,
       host: { machine: hostInfo(), ollama: ollamaStatusSnapshot(ollamaModels), ollamaModels },
       account: req.user ? { username: req.user.username, isAdmin: req.user.role === 'admin' } : null,
-      providerCredentials: auth ? providers.map(provider => {
+      guest: Boolean(auth && !req.user),
+      providerCredentials: auth && req.user ? providers.map(provider => {
         const details = userProviders(req).get(provider);
         const serverConfigured = provider === 'dashscope'
           ? Boolean(process.env.DASHSCOPE_API_KEY?.trim())
@@ -196,6 +197,7 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
   if (auth) {
     const admin = express.Router();
     admin.use((req, _res, next) => {
+      if (!req.user) throw new AppError(401, '请先登录。');
       if (req.user.role !== 'admin') throw new AppError(403, '需要系统管理员权限。');
       next();
     });
@@ -284,6 +286,7 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
   };
   if (auth) {
     api.post('/models/credentials/:provider/validate', async (req, res) => {
+      if (!req.user) throw new AppError(401, '请先登录账号后再校验个人 API Key。');
       limitChecks(req.workspace);
       const { provider } = req.params;
       const model = modelForCheck(provider);
@@ -299,6 +302,7 @@ export function createApp({ store, blobs, novel, novelLibrary, writingStore, wri
       return res.json(verification);
     });
     api.put('/models/credentials/:provider', async (req, res) => {
+      if (!req.user) throw new AppError(401, '请先登录账号后再保存个人 API Key。');
       const { provider } = req.params;
       const model = modelForCheck(provider);
       const { apiKey } = req.body;

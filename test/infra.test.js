@@ -102,3 +102,31 @@ test('dashscope and siliconflow embedding API keys can be saved and cleared in D
   assert.equal(cleared.status, 200);
   assert.equal(cleared.body.providerCredentials.find(c => c.provider === 'dashscope')?.updatedAt, null);
 });
+
+test('allowGuest mode lets visitors enter workspace and call models while gating personal API keys', async t => {
+  const { randomBytes } = await import('node:crypto');
+  const { createVault } = await import('../src/security.js');
+  const store = createStore();
+  const server = createApp({
+    store,
+    auth: { vault: createVault(randomBytes(32)), allowGuest: true },
+  }).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    store.close();
+  });
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const stateRes = await fetch(base + '/state');
+  assert.equal(stateRes.status, 200);
+  const state = await stateRes.json();
+  assert.equal(state.guest, true);
+  assert.equal(state.account, null);
+
+  const keyRes = await fetch(base + '/models/credentials/deepseek', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-guest-should-be-blocked' }),
+  });
+  assert.equal(keyRes.status, 401);
+});

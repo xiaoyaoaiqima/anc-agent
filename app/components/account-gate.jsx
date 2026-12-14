@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { apiJson } from '../lib/api';
 import { useApp } from '../lib/app-context';
 
-export function AccountGate() {
+export function AccountGate({ onClose } = {}) {
   const { authStatus, boot } = useApp();
   const [registering, setRegistering] = useState(false);
   const [username, setUsername] = useState('');
@@ -13,6 +13,8 @@ export function AccountGate() {
   const [importWorkspace, setImportWorkspace] = useState(true);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const canImport = Boolean(authStatus?.canImport || authStatus?.canImportWorkspace);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -22,9 +24,10 @@ export function AccountGate() {
       await apiJson(registering ? '/auth/register' : '/auth/login', 'POST', {
         username: username.trim(),
         password,
-        ...(registering && authStatus?.canImportWorkspace ? { importWorkspace } : {}),
+        ...(registering && canImport ? { importWorkspace } : {}),
       });
       await boot();
+      onClose?.();
     } catch (err) {
       setMessage(err.message);
     } finally {
@@ -33,9 +36,14 @@ export function AccountGate() {
   }
 
   return (
-    <section className="account-gate">
-      <div className="account-card">
-        <div className="brand"><span className="mark">墨</span>小墨</div>
+    <section className={onClose ? 'wb-auth-modal-wrap' : 'account-gate'}>
+      <div className="account-card" onClick={e => e.stopPropagation()}>
+        <div className="wb-row-between">
+          <div className="brand"><span className="mark">墨</span>小墨</div>
+          {onClose && (
+            <button type="button" className="quiet" aria-label="关闭登录窗口" onClick={onClose}>×</button>
+          )}
+        </div>
         <h1>{registering ? '注册账号' : '登录'}</h1>
         <form onSubmit={handleSubmit}>
           <label>
@@ -62,10 +70,10 @@ export function AccountGate() {
             />
             {registering && <span className="muted">密码至少 8 位。</span>}
           </label>
-          {registering && authStatus?.canImportWorkspace && (
+          {registering && canImport && (
             <label className="account-import">
               <input type="checkbox" checked={importWorkspace} onChange={e => setImportWorkspace(e.target.checked)} />
-              带入当前浏览器的旧工作区
+              带入当前游客工作区的作品与会话
             </label>
           )}
           <button type="submit" className="primary" disabled={busy}>
@@ -73,10 +81,17 @@ export function AccountGate() {
           </button>
           {message && <output role="status" aria-live="polite">{message}</output>}
         </form>
-        <button type="button" className="quiet" onClick={() => { setRegistering(r => !r); setMessage(''); }}>
-          {registering ? '已有账号？去登录' : '注册账号'}
-        </button>
-        <Link href="/about" className="wb-gate-about-link">
+        <div className="wb-row-between wb-mt-8">
+          <button type="button" className="quiet" onClick={() => { setRegistering(r => !r); setMessage(''); }}>
+            {registering ? '已有账号？去登录' : '注册新账号'}
+          </button>
+          {onClose && (
+            <button type="button" className="quiet" onClick={onClose}>
+              先以游客体验
+            </button>
+          )}
+        </div>
+        <Link href="/about" className="wb-gate-about-link" onClick={() => onClose?.()}>
           了解「小墨」的架构设计与更新日志 →
         </Link>
       </div>

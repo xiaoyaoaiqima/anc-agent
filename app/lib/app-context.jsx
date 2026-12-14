@@ -12,6 +12,7 @@ export function AppProvider({ children }) {
   const [works, setWorks] = useState([]);
   const [referenceBooks, setReferenceBooks] = useState([]);
   const [loaded, setLoaded] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const [pendingDirection, setPendingDirection] = useState({});
 
   const refreshState = useCallback(async () => {
@@ -54,17 +55,12 @@ export function AppProvider({ children }) {
   const boot = useCallback(async () => {
     const status = await apiJson('/auth/status').catch(() => ({ enabled: false }));
     setAuthStatus(status);
-    if (status.enabled && !status.username) {
-      setAuthBlocked(true);
-      setLoaded(true);
-      return;
-    }
-    const [state, list, refs] = await Promise.all([
-      refreshState(),
-      apiJson('/writing/works').catch(() => []),
-      apiJson('/writing/references').catch(() => []),
-    ]);
+    const state = await refreshState();
     if (state) {
+      const [list, refs] = await Promise.all([
+        apiJson('/writing/works').catch(() => []),
+        apiJson('/writing/references').catch(() => []),
+      ]);
       setWorks(Array.isArray(list) ? list : []);
       setReferenceBooks(Array.isArray(refs) ? refs : []);
     }
@@ -94,6 +90,8 @@ export function AppProvider({ children }) {
       loaded,
       authStatus,
       authBlocked,
+      loginOpen,
+      setLoginOpen,
       appState,
       setAppState,
       refreshState,

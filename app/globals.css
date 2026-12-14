@@ -94,11 +94,23 @@ textarea:focus-visible {
   border-left: 1px solid var(--line);
   padding-left: 20px;
 }
+.top .tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
 .top .mode {
   margin-left: auto;
   max-width: 46%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.top .tools .mode {
+  margin-left: 0;
+  max-width: 260px;
+  width: auto;
 }
 .mobile-navigation, .sidebar-scrim {
   display: none;
@@ -1846,4 +1858,67 @@ dialog::backdrop {
 }
 .button.primary:hover {
   opacity: 0.92;
+}
+
+
+/* Top-right user status pill & guest login modal */
+.wb-user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wb-user-pill:hover {
+  border-color: var(--green);
+  background: var(--soft);
+}
+.wb-user-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--green);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.wb-user-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-role-tag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--green);
+  font-weight: 600;
+}
+.wb-guest-badge {
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #f3f5ee;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-weight: 600;
+}
+.wb-login-btn {
+  padding: 5px 12px;
+  font-size: 13px;
+}
+.wb-auth-modal-wrap {
+  width: 100%;
+  max-width: 400px;
 }
