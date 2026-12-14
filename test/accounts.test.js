@@ -242,3 +242,42 @@ test('server failures are logged with their route and without keys', async t => 
   assert.ok(!logged[0].includes('sk-fixture12345678'));
   assert.match(logged[1], /^POST \/api\/novel\/chat 504 AppError: 所选模型响应超时，请重试。$/m);
 });
+
+test('read-only demo never opens a workspace, runs a model or accepts writes', async t => {
+  const { client } = await startApp(t, { auth: auth() });
+  const visitor = client();
+  assert.equal((await visitor('/auth/status')).body.readOnlyDemo, true);
+  for (const [method, path] of [
+    ['GET', '/state'], ['GET', '/writing/works'], ['GET', '/writing/references'],
+    ['GET', '/knowledge/novel/works'], ['GET', '/admin'],
+    ['POST', '/writing/brainstorm'], ['POST', '/writing/works'],
+    ['POST', '/writing/works/demo/chapters/1/generate'], ['POST', '/novel/chat'],
+    ['POST', '/knowledge/novel/works'], ['POST', '/models/credentials/deepseek/validate'],
+    ['PATCH', '/projects/novel/model'], ['DELETE', '/writing/ideation/sessions/1'],
+  ]) {
+    assert.equal((await visitor(path, method)).status, 401, path);
+  }
+  await register(visitor);
+  assert.equal((await visitor('/auth/status')).body.readOnlyDemo, false);
+  assert.equal((await visitor('/state')).status, 200);
+  await visitor('/auth/logout', 'POST');
+  assert.equal((await visitor('/auth/status')).body.readOnlyDemo, true);
+  assert.equal((await visitor('/state')).status, 401);
+});
+
+test('standalone preview has no workspace, model or registration API', async () => {
+  const { default: preview } = await import('../pages/api/[[...path]].js');
+  for (const [method, url, expected] of [
+    ['GET', '/api/auth/status', 200], ['GET', '/api/state', 401],
+    ['POST', '/api/auth/register', 401], ['POST', '/api/writing/brainstorm', 401],
+    ['GET', '/api/writing/works', 401],
+  ]) {
+    const res = {
+      setHeader() {}, status(code) { this.code = code; return this; },
+      json(body) { this.body = body; },
+    };
+    preview({ method, url }, res);
+    assert.equal(res.code, expected, url);
+    if (expected === 200) assert.deepEqual(res.body, { enabled: false, readOnlyDemo: true });
+  }
+});

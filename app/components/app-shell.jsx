@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useApp } from '../lib/app-context';
 import { ModelSwitcher } from './model-switcher';
 import { SettingsDialog } from './settings-dialog';
+import { GuestDemo } from './guest-demo';
 import { AccountGate } from './account-gate';
 
 export function AppShell({ children }) {
@@ -68,7 +69,7 @@ export function AppShell({ children }) {
   }
 
   if (authBlocked) {
-    return <AccountGate />;
+    return authStatus?.readOnlyDemo ? <GuestDemo canLogin={authStatus.enabled} /> : <AccountGate />;
   }
 
   const account = appState?.account;

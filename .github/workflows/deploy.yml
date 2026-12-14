@@ -100,7 +100,9 @@ jobs:
                  LOGIN=$(curl -sS -H "Host: $AUTH_HOST" -o /dev/null -w '%{http_code}' http://127.0.0.1/api/auth/status) &&
                  STATE=$(curl -sS -H "Host: $AUTH_HOST" -o /dev/null -w '%{http_code}' http://127.0.0.1/api/state); then
                 echo "Auth status: $LOGIN, anonymous workspace: $STATE"
-                if [ "$LOGIN" = 200 ] && [ "$STATE" = 401 ]; then
+                if [ "$LOGIN" = 200 ] && [ "$STATE" = 401 ] &&
+                   curl -fsS -H "Host: $AUTH_HOST" http://127.0.0.1/api/auth/status | grep -Fq '"readOnlyDemo":true'; then
+                  echo "Read-only guest demo enabled"
                   OK=1
                   break
                 fi

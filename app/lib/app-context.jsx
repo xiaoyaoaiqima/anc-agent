@@ -55,6 +55,14 @@ export function AppProvider({ children }) {
   const boot = useCallback(async () => {
     const status = await apiJson('/auth/status').catch(() => ({ enabled: false }));
     setAuthStatus(status);
+    if (status.readOnlyDemo) {
+      setAuthBlocked(true);
+      setAppState(null);
+      setWorks([]);
+      setReferenceBooks([]);
+      setLoaded(true);
+      return;
+    }
     const state = await refreshState();
     if (state) {
       const [list, refs] = await Promise.all([

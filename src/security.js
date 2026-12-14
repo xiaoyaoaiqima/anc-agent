@@ -130,7 +130,7 @@ export function mountAuth(api, store, { publicOrigin, allowHttpOrigin = process.
     res.json({ username: user.username });
   };
   api.get('/auth/status', (req, res) => res.json({
-    enabled: true, username: req.user?.username ?? null,
+    enabled: true, username: req.user?.username ?? null, readOnlyDemo: !allowGuest && !req.user,
     canImport: !req.user && store.isGuestWorkspace(cookie(req, 'anc_ws')),
   }));
   api.post('/auth/register', async (req, res) => {

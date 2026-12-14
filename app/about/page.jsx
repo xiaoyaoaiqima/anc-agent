@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useApp } from '../lib/app-context';
 import { CHANGELOG } from './changelog-data';
 
 const ARCHITECTURE_COMPARE = [
@@ -48,12 +49,14 @@ export default function AboutPage() {
   const [tab, setTab] = useState('arch');
   const [health, setHealth] = useState(null);
 
+  const { appState } = useApp();
   useEffect(() => {
+    if (!appState?.account) return;
     fetch('/api/health')
       .then(res => res.json())
       .then(setHealth)
       .catch(() => setHealth(null));
-  }, []);
+  }, [appState?.account?.username]);
 
   return (
     <div className="wb-page wb-about-page">
@@ -71,7 +74,7 @@ export default function AboutPage() {
         </div>
       </div>
 
-      {health && (
+      {appState?.account && health && (
         <section className="card wb-health-bar wb-mb-20">
           <div className="wb-row-between wb-row-wrap">
             <div className="wb-row-wrap">
