@@ -91,14 +91,19 @@ jobs:
             docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans
             docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T nginx nginx -s reload || true
 
-            # Verify /api/health (up to 45s)
+            # Route through nginx with the canonical Host expected by mountAuth.
             OK=0
             for i in $(seq 1 15); do
-              if curl -fsS http://127.0.0.1/api/health &&
-                 [ "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1/api/state)" = 401 ]; then
-                echo "Anonymous /api/state returned 401"
-                OK=1
-                break
+              if AUTH_HOST=$(docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T app node -p 'new URL(process.env.ANC_PUBLIC_ORIGIN || "http://127.0.0.1").host') &&
+                 [ -n "$AUTH_HOST" ] &&
+                 curl -fsS -o /dev/null http://127.0.0.1/api/health &&
+                 LOGIN=$(curl -sS -H "Host: $AUTH_HOST" -o /dev/null -w '%{http_code}' http://127.0.0.1/api/auth/status) &&
+                 STATE=$(curl -sS -H "Host: $AUTH_HOST" -o /dev/null -w '%{http_code}' http://127.0.0.1/api/state); then
+                echo "Auth status: $LOGIN, anonymous workspace: $STATE"
+                if [ "$LOGIN" = 200 ] && [ "$STATE" = 401 ]; then
+                  OK=1
+                  break
+                fi
               fi
               sleep 3
             done
